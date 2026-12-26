@@ -1,0 +1,46 @@
+
+
+[
+  {
+    "name": "WAYLAND-1",
+    "width": 1362,
+    "height": 822,
+    "scale": 1
+  }
+]
+[{"class":"Left","at":[681,0],"size":[681,822]},{"class":"Right","at":[0,0],"size":[681,822]}]
+Initial false
+ok
+active=Right cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":false,"set":true}
+Normal
+eval status=0 output=ok
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":false,"set":true}
+Throw in dispatch
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock dispatch
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":false,"set":true}
+Throw in constructor
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock constructor
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":false,"set":true}
+Old order: throw in constructor
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock constructor
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Initial true
+ok
+active=Right cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Normal
+eval status=0 output=ok
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Throw in dispatch
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock dispatch
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Throw in constructor
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock constructor
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Old order: throw in constructor
+eval status=7 output=error: [string "local warps = hl.get_config("cursor.no_warps"..."]:1: mock constructor
+active=Left cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":true,"set":true}
+Control
+ok
+active=Right cursor=(210, 125) no_warps={"option":"cursor:no_warps","bool":false,"set":true}
+ok
+active=Left cursor=(1021, 411) no_warps={"option":"cursor:no_warps","bool":false,"set":true}

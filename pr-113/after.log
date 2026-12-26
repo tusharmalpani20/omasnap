@@ -1,0 +1,4 @@
+disk=0 mask=0x0 lasso=0 outline points=0 trace points=0
+disk=1 mask=48x47 lasso=1 outline points=48 trace points=48
+masked output alpha near corner (3,3)=0, center=255
+runClipMappingSmoke passed 

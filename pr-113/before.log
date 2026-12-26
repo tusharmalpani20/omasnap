@@ -1,0 +1,4 @@
+disk=0 mask=0x0 lasso=0 outline points=0 trace points=0
+disk=1 mask=48x47 lasso=0 outline points=0 trace points=0
+masked output alpha near corner (3,3)=255, center=255
+runClipMappingSmoke failed lasso click lost the snapped disk outline
