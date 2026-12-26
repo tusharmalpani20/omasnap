@@ -1,0 +1,23 @@
+Reproduction with isolated Qt offscreen editors. Store JetBrains Mono, outlined. Place one label without opting in. Cycle twice with Shift+T then T and place another. Reopen with remembered settings.
+
+Before (da83659)
+Stored: JetBrains Mono / outline
+plain: JetBrains Mono / outline
+changed: Neucha / pill
+Markers after cycling twice without opt-in: neucha / pill
+remembering: Neucha / pill
+
+After
+Stored: JetBrains Mono / outline
+plain: Neucha / pill
+changed: Inter Display / plain
+Markers after cycling twice without opt-in: jetbrains-mono / outline
+remembering: JetBrains Mono / outline
+
+Focused runTextFontSmoke (original, write-only mutation, corrected)
+Original
+A plain editor inherited text choices
+Original writes restored on top of corrected reads
+A later capture forgot the text style and font
+Corrected
+runTextFontSmoke passed

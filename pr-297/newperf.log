@@ -1,0 +1,12 @@
+main
+600x200 850 mosaic rectangles 649 us
+1920x1080 14400 mosaic rectangles 12127 us
+3840x2160 57600 mosaic rectangles 47488 us
+old297
+600x200 13600 mosaic rectangles 7304 us
+1920x1080 230400 mosaic rectangles 131105 us
+3840x2160 921600 mosaic rectangles 553175 us
+new297
+600x200 13600 mosaic rectangles 383 us
+1920x1080 230400 mosaic rectangles 8162 us
+3840x2160 921600 mosaic rectangles 27480 us

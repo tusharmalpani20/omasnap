@@ -1,0 +1,4 @@
+old297
+16128 masks passed exact inside/outside and alpha checks on all four clipped edges, duplicated ends, 3 image formats and 8 scales
+new297
+16128 masks passed exact inside/outside and alpha checks on all four clipped edges, duplicated ends, 3 image formats and 8 scales

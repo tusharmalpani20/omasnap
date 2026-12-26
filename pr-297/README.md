@@ -1,0 +1,3 @@
+These screenshots show the same synthetic 96 × 72 fixture at 8× zoom. The change softens a seeded palette with no source-pixel positions. The two single-axis variants intentionally omit one blur direction to check that the regression catches both errors.
+
+In newperf.log, main uses the original hard mosaic. old297 is an intermediate merge with one paint call per sample. new297 is the revised merge with one draw per visible row. The counts are grid samples. Timings are microseconds, best of four on a busy local machine for repainting a prepared mask, excluding setup. clip.log compares the intermediate and row-based implementations with the same reference pixels.

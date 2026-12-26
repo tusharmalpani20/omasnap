@@ -1,0 +1,4 @@
+main: maximum step horizontal 190 vertical 192
+fixed: maximum step horizontal 16 vertical 8
+horizontal-only: maximum step horizontal 17 vertical 149
+vertical-only: maximum step horizontal 173 vertical 14

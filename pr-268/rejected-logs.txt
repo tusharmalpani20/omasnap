@@ -1,0 +1,4 @@
+Rejected rotation following cut in redo tail, no output pixels
+Rejected rotation following cut in active log, no output pixels
+Rejected rotation following redaction in redo tail, no output pixels
+Rejected rotation following redaction in active log, no output pixels
