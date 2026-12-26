@@ -146,7 +146,10 @@ struct Operation {
     Patch,
     Delete,
     Cut,
-    RotateClockwise
+    RotateClockwise,
+    RotateCounterclockwise,
+    FlipHorizontal,
+    FlipVertical
   };
 
   Type type = Type::Annotate;
@@ -157,6 +160,11 @@ struct Operation {
   QVector<Annotation> annotations;
   QVector<quint64> ids;
   CutOp cut;
+
+  bool changesOrientation() const {
+    return type == Type::RotateClockwise || type == Type::RotateCounterclockwise ||
+           type == Type::FlipHorizontal || type == Type::FlipVertical;
+  }
 
   bool operator==(const Operation &) const = default;
 };

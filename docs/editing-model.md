@@ -89,10 +89,10 @@ axis is ignored, so a hand-made value cannot blow up the frame or the view.
 
 These operations remain undoable because their inputs stay in the log:
 
-- **Rotate clockwise** (`Operation::Type::RotateClockwise`) turns the source
-  and current crop together by 90°. The action is available while there are
-  no active annotations or cuts. Replay derives the orientation from the log
-  and a worker rotates the untouched source at native resolution. If there are
+- **Rotate or flip** turns the image and its crop together in 90° steps
+  or mirrors them horizontally or vertically. These actions require no
+  active annotations or cuts. Replay composes the transforms in log order
+  and a worker applies them once to the original at native resolution. If there are
   later cuts, they use that orientation. Each click is one history step.
   At the 100-step undo limit, a rotated document retains its older operations
   as the replay base and saves the undo boundary with the log. Forking the

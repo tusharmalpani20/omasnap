@@ -17,6 +17,7 @@
 #include <QRegion>
 #include <QLineF>
 #include <QTimer>
+#include <QTransform>
 #include <QWidget>
 
 #include <optional>
@@ -650,7 +651,7 @@ private:
   void startSnapshotRender();
   void pinSnapshot();
   void commitOp(Operation op);
-  void rotateClockwise();
+  void changeOrientation(Qt::KeyboardModifiers modifiers);
   [[nodiscard]] bool rotationAllowed() const;
   void replayLoadedHistory();
   void applyOperationLog(OperationLog log);
@@ -760,7 +761,7 @@ private:
   QImage pristineSource_;
   QSize pristineLogicalSize_;
   QImage rotatedSource_;
-  int quarterTurns_ = 0;
+  QTransform orientation_;
   QVector<CutOp> cuts_;
   bool windowedPresentation_ = false;
   ShortcutGuide *shortcutGuide_ = nullptr;
@@ -967,7 +968,7 @@ private:
     QImage base;
     QImage composed;
     QVector<CutOp> cuts;
-    int turns = 0;
+    QTransform orientation;
   };
   std::optional<RotationReplay> rotationReplay_;
   QFutureWatcher<RotationRaster> rotationWatcher_;

@@ -805,27 +805,39 @@ namespace {
 constexpr qsizetype kMaximumUndoSteps = 100;
 constexpr QLatin1StringView kRotateAction("rotate-clockwise");
 
-bool isRotation(const Operation &op) {
-  return op.type == Operation::Type::RotateClockwise;
-}
-
-int rotationTurns(const QVector<Operation> &ops, int index) {
-  const auto end = ops.cbegin() + std::min<qsizetype>(index, ops.size());
-  return static_cast<int>(std::count_if(ops.cbegin(), end, isRotation) % 4);
-}
-
-QRectF rotatedRect(const QRectF &rect, QSize size, int turns) {
-  switch (turns) {
-  case 1:
-    return {size.height() - rect.bottom(), rect.left(), rect.height(), rect.width()};
-  case 2:
-    return {size.width() - rect.right(), size.height() - rect.bottom(),
-            rect.width(), rect.height()};
-  case 3:
-    return {rect.top(), size.width() - rect.right(), rect.height(), rect.width()};
+// A flip acts along the axes the user currently sees. Compose the operations
+// in log order and transform the original once, including after undo/redo.
+QTransform orientationStep(Operation::Type type) {
+  switch (type) {
+  case Operation::Type::RotateClockwise:
+    return QTransform().rotate(90);
+  case Operation::Type::RotateCounterclockwise:
+    return QTransform().rotate(-90);
+  case Operation::Type::FlipHorizontal:
+    return QTransform::fromScale(-1, 1);
+  case Operation::Type::FlipVertical:
+    return QTransform::fromScale(1, -1);
   default:
-    return rect;
+    return {};
   }
+}
+
+QTransform orientationAt(const QVector<Operation> &ops, int index) {
+  QTransform result;
+  for (int i = 0; i < index && i < ops.size(); ++i) {
+    if (ops.at(i).changesOrientation())
+      result *= orientationStep(ops.at(i).type);
+  }
+  return result;
+}
+
+// Mirror QImage::transformed's translation back to a positive image origin.
+QTransform imageTransform(const QTransform &orientation, QSize size) {
+  return QImage::trueMatrix(orientation, size.width(), size.height());
+}
+
+QSize orientedSize(QSize size, const QTransform &orientation) {
+  return orientation.m11() == 0 ? size.transposed() : size;
 }
 
 void applyCutToPixelCrop(QRect &crop, QSize size, const CutOp &cut) {
@@ -861,7 +873,7 @@ void applyCutToPixelCrop(QRect &crop, QSize size, const CutOp &cut) {
 void limitHistory(QVector<Operation> &ops, int &undoFloor) {
   if (ops.size() <= kMaximumUndoSteps)
     return;
-  if (undoFloor > 0 || std::ranges::any_of(ops, isRotation)) {
+  if (undoFloor > 0 || std::ranges::any_of(ops, &Operation::changesOrientation)) {
     // Keep the coordinate space of the retained edits, including on branches
     // that replace an undone rotation. Moving the cursor cannot undo this base.
     undoFloor = std::max(undoFloor,
@@ -2832,7 +2844,8 @@ CaptureEditor::toolbarButtons(QVector<qreal> *groupDividers,
   const bool rotateEnabled = rotationAllowed();
   QString rotateTooltip = QStringLiteral("Rotate when the current action finishes");
   if (rotateEnabled)
-    rotateTooltip = QStringLiteral("Rotate 90° clockwise");
+    rotateTooltip = QStringLiteral("Rotate 90° clockwise · Shift counterclockwise · "
+                                   "Ctrl flip horizontal · Alt flip vertical");
   else if (!annotations_.isEmpty() && !cuts_.isEmpty())
     rotateTooltip = QStringLiteral("Remove annotations and undo cuts to rotate");
   else if (!annotations_.isEmpty())
@@ -3048,8 +3061,8 @@ bool CaptureEditor::restoreOperationLog(const QString &path, QString &error) {
   if (!loadOperationLog(path, log, error))
     return false;
   phase_ = Phase::Edit;
-  if (rotationTurns(log.ops, log.index) != quarterTurns_) {
-    requestRotationReplay(std::move(log), QStringLiteral("Restored rotated image"));
+  if (orientationAt(log.ops, log.index) != orientation_) {
+    requestRotationReplay(std::move(log), QStringLiteral("Restored orientation"));
   } else {
     applyOperationLog(std::move(log));
     scheduleSnapshot();
@@ -3074,7 +3087,7 @@ void CaptureEditor::replayLoadedHistory() {
     rotationLoading_ = true;
     return;
   }
-  if (rotationTurns(ops_, opIndex_) == 0) {
+  if (orientationAt(ops_, opIndex_).isIdentity()) {
     replayLog();
     return;
   }
@@ -3082,7 +3095,7 @@ void CaptureEditor::replayLoadedHistory() {
   // screen until the rotated source and all the layers can be applied together.
   selection_ = {};
   rotationLoading_ = true;
-  requestRotationReplay(currentOperationLog(), QStringLiteral("Restored rotated image"));
+  requestRotationReplay(currentOperationLog(), QStringLiteral("Restored orientation"));
 }
 
 void CaptureEditor::commitOp(Operation op) {
@@ -3103,18 +3116,33 @@ bool CaptureEditor::rotationAllowed() const {
          cuts_.isEmpty();
 }
 
-void CaptureEditor::rotateClockwise() {
+void CaptureEditor::changeOrientation(Qt::KeyboardModifiers modifiers) {
   if (!rotationAllowed())
     return;
   OperationLog log = rotationReplay_ ? rotationReplay_->log : currentOperationLog();
   log.ops.resize(log.index);
   Operation op;
-  op.type = Operation::Type::RotateClockwise;
+  QString action;
+  if (modifiers == Qt::NoModifier) {
+    op.type = Operation::Type::RotateClockwise;
+    action = QStringLiteral("Rotated clockwise");
+  } else if (modifiers == Qt::ShiftModifier) {
+    op.type = Operation::Type::RotateCounterclockwise;
+    action = QStringLiteral("Rotated counterclockwise");
+  } else if (modifiers == Qt::ControlModifier) {
+    op.type = Operation::Type::FlipHorizontal;
+    action = QStringLiteral("Flipped horizontally");
+  } else if (modifiers == Qt::AltModifier) {
+    op.type = Operation::Type::FlipVertical;
+    action = QStringLiteral("Flipped vertically");
+  } else {
+    return;
+  }
   log.ops.push_back(op);
   limitHistory(log.ops, log.undoFloor);
   log.index = static_cast<int>(log.ops.size());
   requestRotationReplay(std::move(log),
-                        QStringLiteral("Rotated clockwise · Ctrl+Z to undo"), true);
+                        action + QStringLiteral(" · Ctrl+Z to undo"), true);
 }
 
 void CaptureEditor::requestRotationReplay(OperationLog log, QString status,
@@ -3124,24 +3152,22 @@ void CaptureEditor::requestRotationReplay(OperationLog log, QString status,
   if (!first)
     return;
   busy_ = true;
-  setStatus(QStringLiteral("Rotating image…"));
+  setStatus(QStringLiteral("Changing orientation…"));
   startRotationRaster();
 }
 
 void CaptureEditor::startRotationRaster() {
   const OperationLog &log = rotationReplay_->log;
-  const int turns = rotationTurns(log.ops, log.index);
+  const QTransform orientation = orientationAt(log.ops, log.index);
   QVector<CutOp> cuts;
   for (int i = 0; i < log.index; ++i) {
     if (log.ops.at(i).type == Operation::Type::Cut)
       cuts.push_back(log.ops.at(i).cut);
   }
   const QImage original = pristineSource_;
-  rotationWatcher_.setFuture(QtConcurrent::run([original, turns, cuts] {
-    const QImage base = turns == 0
-                            ? original
-                            : original.transformed(QTransform().rotate(90 * turns));
-    return RotationRaster{base, composeCuts(base, cuts), cuts, turns};
+  rotationWatcher_.setFuture(QtConcurrent::run([original, orientation, cuts] {
+    const QImage base = original.transformed(orientation);
+    return RotationRaster{base, composeCuts(base, cuts), cuts, orientation};
   }));
 }
 
@@ -3157,7 +3183,7 @@ void CaptureEditor::completeRotationRaster() {
 
   const OperationLog &target = rotationReplay_->log;
   const bool validRaster = !raster.base.isNull() && !raster.composed.isNull();
-  if (validRaster && raster.turns != rotationTurns(target.ops, target.index)) {
+  if (validRaster && raster.orientation != orientationAt(target.ops, target.index)) {
     // Clicks during the worker each keep their undo step. Only the newest
     // orientation needs a raster before the batch can be published.
     startRotationRaster();
@@ -3167,16 +3193,15 @@ void CaptureEditor::completeRotationRaster() {
   rotationReplay_.reset();
   busy_ = false;
   if (!validRaster) {
-    setStatus(QStringLiteral("Could not rotate image"));
+    setStatus(QStringLiteral("Could not change orientation"));
     return;
   }
   rotationLoading_ = false;
-  quarterTurns_ = raster.turns;
-  rotatedSource_ = quarterTurns_ == 0 ? QImage() : std::move(raster.base);
+  orientation_ = raster.orientation;
+  rotatedSource_ = orientation_.isIdentity() ? QImage() : std::move(raster.base);
   cuts_ = std::move(raster.cuts);
   capture_.source = std::move(raster.composed);
-  const QSize logical = quarterTurns_ % 2 == 0 ? pristineLogicalSize_
-                                               : pristineLogicalSize_.transposed();
+  const QSize logical = orientedSize(pristineLogicalSize_, orientation_);
   capture_.previewSize = composedLogicalSize(logical, cuts_);
   backdropKey_ = 0;
   ++highlighterProbeGeneration_;
@@ -3410,7 +3435,8 @@ void CaptureEditor::replayLog() {
   QRectF selection{QPointF(), QSizeF(startSize)};
   QRectF crop = selection;
   QSize cropSpace = startSize;
-  int cropTurns = 0;
+  QTransform cropOrientation;
+  QSize cropPixelSpace = sourceSize;
   QRect pixelCrop;
   BackgroundStyle background = BackgroundStyle::None;
   bool imageShadow = true;
@@ -3434,21 +3460,23 @@ void CaptureEditor::replayLog() {
       selection = op.crop;
       crop = selection;
       cropSpace = logicalSize;
-      cropTurns = 0;
+      cropPixelSpace = sourceSize;
+      cropOrientation.reset();
       break;
     }
     case Operation::Type::RotateClockwise:
-      // Map from the last crop so repeated turns never accumulate rounding.
-      cropTurns = (cropTurns + 1) % 4;
-      selection = rotatedRect(crop, cropSpace, cropTurns);
-      logicalSize.transpose();
-      sourceSize.transpose();
-      if (cropTurns != 0) {
-        // Round in the last crop's native space before reflecting the edges.
-        const QSize cropPixelSpace =
-            cropTurns % 2 == 0 ? sourceSize : sourceSize.transposed();
+    case Operation::Type::RotateCounterclockwise:
+    case Operation::Type::FlipHorizontal:
+    case Operation::Type::FlipVertical:
+      // Map from the last crop so repeated edits never accumulate rounding.
+      cropOrientation *= orientationStep(op.type);
+      selection = imageTransform(cropOrientation, cropSpace).mapRect(crop);
+      logicalSize = orientedSize(cropSpace, cropOrientation);
+      sourceSize = orientedSize(cropPixelSpace, cropOrientation);
+      if (!cropOrientation.isIdentity()) {
         const QRect pixels = capturePixelSelection(cropSpace, cropPixelSpace, crop);
-        pixelCrop = rotatedRect(QRectF(pixels), cropPixelSpace, cropTurns).toRect();
+        pixelCrop = imageTransform(cropOrientation, cropPixelSpace)
+                        .mapRect(QRectF(pixels)).toRect();
       }
       break;
     case Operation::Type::Background:
@@ -3499,13 +3527,13 @@ void CaptureEditor::replayLog() {
         break;
 
       // Cut coordinates and mosaic samples refer to the already oriented raster.
-      const QImage &base = quarterTurns_ == 0 ? pristineSource_ : rotatedSource_;
-      const QRect bounds = cropTurns != 0
+      const QImage &base = orientation_.isIdentity() ? pristineSource_ : rotatedSource_;
+      const QRect bounds = !cropOrientation.isIdentity()
                                ? pixelCrop
                                : capturePixelSelection(logicalSize, sourceSize, selection);
       prepareRedactionMosaics(annotations, base, sourceSize, logicalSize,
                               selection, bounds, cuts, &op.cut);
-      if (cropTurns != 0)
+      if (!cropOrientation.isIdentity())
         applyCutToPixelCrop(pixelCrop, sourceSize, op.cut);
       // The drag rounds outwards independently in native and logical pixels.
       // Follow the exact source pixels so a fractional cut cannot discard a
@@ -3580,7 +3608,7 @@ void CaptureEditor::replayLog() {
   if (!selection.isEmpty())
     selection_ = selection;
   capture_.rotatedCrop.reset();
-  if (cropTurns != 0 && !selection.isEmpty())
+  if (!cropOrientation.isIdentity() && !selection.isEmpty())
     capture_.rotatedCrop = CaptureData::RotatedCrop{selection, pixelCrop};
   // Use the same native palette and crop edges as during cut replay.
   prepareRedactionMosaics(annotations_, capture_.source, sourceSize, logicalSize,
@@ -3653,7 +3681,7 @@ void CaptureEditor::redoEdit() {
 }
 
 void CaptureEditor::setHistoryIndex(int index, QString status) {
-  if (rotationTurns(ops_, index) != quarterTurns_) {
+  if (orientationAt(ops_, index) != orientation_) {
     OperationLog log = currentOperationLog();
     log.index = index;
     requestRotationReplay(std::move(log), std::move(status));
@@ -6495,7 +6523,7 @@ void CaptureEditor::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::LeftButton &&
       std::exchange(rotationPressed_, false)) {
     if (toolbarButtonRect(QString(kRotateAction)).contains(event->position()))
-      rotateClockwise();
+      changeOrientation(event->modifiers());
     return;
   }
   if (event->button() == Qt::MiddleButton && panning_) {
@@ -7107,9 +7135,8 @@ void CaptureEditor::updatePointerCursor() {
 }
 
 void CaptureEditor::refreshComposedCapture() {
-  const QImage &base = quarterTurns_ == 0 ? pristineSource_ : rotatedSource_;
-  const QSize logical = quarterTurns_ % 2 == 0 ? pristineLogicalSize_
-                                               : pristineLogicalSize_.transposed();
+  const QImage &base = orientation_.isIdentity() ? pristineSource_ : rotatedSource_;
+  const QSize logical = orientedSize(pristineLogicalSize_, orientation_);
   capture_.source = composeCuts(base, cuts_);
   capture_.previewSize = composedLogicalSize(logical, cuts_);
   backdropKey_ = 0;           // force backdrop pixmap rebuild
@@ -7159,9 +7186,8 @@ void CaptureEditor::refreshBackdropCache() {
 }
 
 QRectF CaptureEditor::selectionInOriginalOrientation() const {
-  const QSize size = quarterTurns_ % 2 == 0 ? pristineLogicalSize_
-                                            : pristineLogicalSize_.transposed();
-  return rotatedRect(selection_, size, (4 - quarterTurns_) % 4);
+  return imageTransform(orientation_, pristineLogicalSize_)
+      .inverted().mapRect(selection_);
 }
 
 QString CaptureEditor::outputAppSlug() const {
@@ -7296,7 +7322,7 @@ void CaptureEditor::adoptImage(QImage image, OperationLog log, CaptureMode kind,
   pristineSource_ = capture_.source;
   pristineLogicalSize_ = capture_.previewSize;
   rotatedSource_ = {};
-  quarterTurns_ = 0;
+  orientation_.reset();
   rotationLoading_ = false;
   cuts_.clear();
   ops_ = std::move(log.ops);
@@ -7348,7 +7374,8 @@ void CaptureEditor::returnToSelect() {
   ops_.clear();
   opIndex_ = 0;
   undoFloor_ = 0;
-  if (std::exchange(quarterTurns_, 0) != 0) {
+  if (!orientation_.isIdentity()) {
+    orientation_.reset();
     rotatedSource_ = {};
     capture_.source = pristineSource_;
     capture_.previewSize = pristineLogicalSize_;

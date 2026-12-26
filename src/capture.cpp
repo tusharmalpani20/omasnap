@@ -2684,6 +2684,15 @@ QJsonObject operationToJson(const Operation &operation) {
     if (operation.cut.insert)
       object.insert(QStringLiteral("insert"), true);
     break;
+  case Operation::Type::RotateCounterclockwise:
+    object.insert(QStringLiteral("type"), QStringLiteral("rotate-counterclockwise"));
+    break;
+  case Operation::Type::FlipHorizontal:
+    object.insert(QStringLiteral("type"), QStringLiteral("flip-horizontal"));
+    break;
+  case Operation::Type::FlipVertical:
+    object.insert(QStringLiteral("type"), QStringLiteral("flip-vertical"));
+    break;
   case Operation::Type::RotateClockwise:
     object.insert(QStringLiteral("type"), QStringLiteral("rotate-clockwise"));
     break;
@@ -2694,6 +2703,18 @@ QJsonObject operationToJson(const Operation &operation) {
 bool operationFromJson(const QJsonObject &object, Operation &operation,
                        QString &error) {
   const QString type = object.value(QStringLiteral("type")).toString();
+  if (type == QStringLiteral("rotate-counterclockwise")) {
+    operation.type = Operation::Type::RotateCounterclockwise;
+    return true;
+  }
+  if (type == QStringLiteral("flip-horizontal")) {
+    operation.type = Operation::Type::FlipHorizontal;
+    return true;
+  }
+  if (type == QStringLiteral("flip-vertical")) {
+    operation.type = Operation::Type::FlipVertical;
+    return true;
+  }
   if (type == QStringLiteral("rotate-clockwise")) {
     operation.type = Operation::Type::RotateClockwise;
     return true;
@@ -2775,7 +2796,7 @@ bool operationFromJson(const QJsonObject &object, Operation &operation,
 bool validRotationHistory(const QVector<Operation> &ops) {
   const auto lastRotation = std::find_if(
       ops.crbegin(), ops.crend(), [](const Operation &op) {
-        return op.type == Operation::Type::RotateClockwise;
+        return op.changesOrientation();
       });
   if (lastRotation == ops.crend())
     return true;
@@ -2791,8 +2812,7 @@ bool validRotationHistory(const QVector<Operation> &ops) {
         active.remove(id);
     } else if (op.type == Operation::Type::Cut) {
       hasCut = true;
-    } else if (op.type == Operation::Type::RotateClockwise &&
-               (hasCut || !active.isEmpty())) {
+    } else if (op.changesOrientation() && (hasCut || !active.isEmpty())) {
       return false;
     }
   }

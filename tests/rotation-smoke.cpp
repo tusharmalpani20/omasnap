@@ -88,7 +88,9 @@ bool runRotationSmoke(QString &error) {
     editor.setWindowedPresentation(true);
     showEditor(editor);
     const auto button = toolbarState(editor);
-    if (!check(button.enabled && button.tooltip == QStringLiteral("Rotate 90° clockwise") &&
+    if (!check(button.enabled && button.tooltip.contains(QStringLiteral("Shift counterclockwise")) &&
+                   button.tooltip.contains(QStringLiteral("Ctrl flip horizontal")) &&
+                   button.tooltip.contains(QStringLiteral("Alt flip vertical")) &&
                    button.rect.left() > editor.toolbarButtonRectForTest(QStringLiteral("tool-cut")).right() &&
                    button.rect.right() < editor.toolbarButtonRectForTest(QStringLiteral("tool-text")).left(),
                "Rotation button is missing, mislabeled or out of order"))
@@ -269,7 +271,7 @@ bool runRotationSmoke(QString &error) {
       if (!check(settled(editor) && !editor.rotationReplay_ &&
                      editor.currentOperationLog() == initial &&
                      editor.renderCurrentOutput() == tiny &&
-                     editor.statusForTest() == QStringLiteral("Could not rotate image"),
+                     editor.statusForTest() == QStringLiteral("Could not change orientation"),
                  "A failed rotation changed the last valid document or left the editor busy"))
         return false;
     }
@@ -352,7 +354,7 @@ bool runRotationSmoke(QString &error) {
         return false;
       QTest::mouseClick(&editor, Qt::LeftButton, Qt::NoModifier, pill.center().toPoint());
       if (!check(editor.scrollPanel_ && editor.scrollPanel_->region_ == fixture.region &&
-                     editor.quarterTurns_ == 0,
+                     editor.orientation_.isIdentity(),
                  "Scroll capture opened for the wrong screen region"))
         return false;
     }
@@ -591,6 +593,99 @@ bool runRotationSmoke(QString &error) {
                    editor.operationIndex() == editor.operationLog().size(),
                "Rotating after undo did not discard the cut redo branch"))
       return false;
+  }
+
+  {
+    // Exercise all eight orientations, including a flip in the displayed
+    // axes after a turn. Compute the expected pixels independently of Qt's
+    // transform matrix, starting with the fractional crop's native edges.
+    const QImage source = pattern({39, 36});
+    OperationLog initial;
+    initial.previewSize = {26, 28};
+    describeFileCapture(capture, source, initial);
+    CaptureEditor editor(capture, Mode::File);
+    editor.setSuppressSnapshots(true);
+    showEditor(editor);
+    const QRectF crop(2.25, 7, 17.5, 16);
+    editor.commitCrop(crop);
+    QImage expected = source.copy(3, 9, 27, 21);
+    const auto button = editor.toolbarButtonCenterForTest(kRotate);
+    const int firstIndex = editor.operationIndex();
+    QTest::mouseClick(&editor, Qt::LeftButton, Qt::ControlModifier | Qt::ShiftModifier, button);
+    if (!check(!editor.busy_ && editor.operationIndex() == firstIndex,
+               "An unsupported modifier chord changed the orientation"))
+      return false;
+    for (const auto modifier : {Qt::NoModifier, Qt::NoModifier, Qt::NoModifier,
+                                Qt::ControlModifier, Qt::ShiftModifier,
+                                Qt::ShiftModifier, Qt::ShiftModifier,
+                                Qt::AltModifier, Qt::ControlModifier, Qt::ControlModifier,
+                                Qt::AltModifier, Qt::AltModifier, Qt::ControlModifier,
+                                Qt::NoModifier}) {
+      const QImage previous = expected;
+      if (modifier == Qt::NoModifier)
+        expected = turned(previous);
+      else if (modifier == Qt::ShiftModifier)
+        expected = turned(turned(turned(previous)));
+      else {
+        const bool horizontal = modifier == Qt::ControlModifier;
+        for (int y = 0; y < previous.height(); ++y)
+          for (int x = 0; x < previous.width(); ++x)
+            expected.setPixel(horizontal ? previous.width() - x - 1 : x,
+                              horizontal ? y : previous.height() - y - 1,
+                              previous.pixel(x, y));
+      }
+      const int index = editor.operationIndex();
+      QTest::mouseClick(&editor, Qt::LeftButton, modifier, button);
+      if (!check(settled(editor) && editor.operationIndex() == index + 1 &&
+                     editor.renderCurrentOutput() == expected &&
+                     editor.selectionInOriginalOrientation() == crop,
+                 "A turn or flip moved the crop or changed its native pixels"))
+        return false;
+      editor.undoEdit();
+      if (!check(settled(editor) && editor.renderCurrentOutput() == previous,
+                 "Undo lost the previous orientation"))
+        return false;
+      editor.redoEdit();
+      if (!check(settled(editor) && editor.renderCurrentOutput() == expected,
+                 "Redo lost the edited orientation"))
+        return false;
+    }
+    const QString path = directory.filePath(QStringLiteral("flips.json"));
+    OperationLog saved;
+    if (!saveOperationLog(path, editor.currentOperationLog(), error) ||
+        !loadOperationLog(path, saved, error))
+      return false;
+    CaptureEditor reopened(capture, Mode::File, QuickOutputMode::None, saved);
+    reopened.setSuppressSnapshots(true);
+    if (!check(settled(reopened) && reopened.renderCurrentOutput() == expected,
+               "Restoring combined flips and turns changed the crop"))
+      return false;
+    // The sequence ended with a horizontal flip followed by a clockwise
+    // turn. Queue both inverse actions before processing worker completion.
+    const int prior = editor.operationIndex();
+    QTest::mouseClick(&editor, Qt::LeftButton, Qt::ShiftModifier, button);
+    QTest::mouseClick(&editor, Qt::LeftButton, Qt::ControlModifier, button);
+    if (!check(settled(editor) && editor.operationIndex() == prior + 2 &&
+                   editor.renderCurrentOutput() == source.copy(3, 9, 27, 21),
+               "Queued orientation changes lost the order or an undo step"))
+      return false;
+    for (const auto type : {Operation::Type::FlipHorizontal,
+                            Operation::Type::FlipVertical,
+                            Operation::Type::RotateCounterclockwise}) {
+      Operation forbidden;
+      forbidden.type = type;
+      Operation cut;
+      cut.type = Operation::Type::Cut;
+      Operation marked;
+      Annotation protectedArea;
+      protectedArea.kind = Annotation::Kind::Redaction;
+      protectedArea.id = 1;
+      marked.annotations = {protectedArea};
+      if (!check(!validRotationHistory({cut, forbidden}) &&
+                     !validRotationHistory({marked, forbidden}),
+                 "An orientation change after a cut or redaction was accepted"))
+        return false;
+    }
   }
 
   {
