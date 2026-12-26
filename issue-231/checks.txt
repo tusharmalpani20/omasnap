@@ -1,0 +1,66 @@
+Synthetic input. Select Text on an 870x480 navy PNG, switch to Fcitx 5 Pinyin, type nihao. Move onto candidate 1, wait 300 ms, then click. For the keyboard control, press Space without moving the pointer.
+Nested Hyprland, isolated runtime directory, home and D-Bus. Each screenshot shows a 455x155 crop at +368+313. Editor production code matches ab3a39e.
+fcitx5 5.1.24-1
+fcitx5-qt 5.1.17-1
+qt6-base 6.12.1-1
+hyprland 0.57.2-12.1
+
+fcitx-overlay-click
+[09:52:27.687717] {Default Queue}  -> zwlr_layer_shell_v1#37.get_layer_surface(new id zwlr_layer_surface_v1#38, wl_surface#33, wl_output#22, 3, "omasnap")
+[09:52:27.861137] {Default Queue} wl_keyboard#24.enter(2, wl_surface#33, array[0])
+[09:52:27.861196] {Default Queue} wl_pointer#25.enter(4, wl_surface#33, 422.00000000, 348.00000000)
+[09:52:29.561169] {Default Queue} wl_pointer#25.button(7, 1450, 272, 1)
+[09:52:29.711569] {Default Queue} wl_pointer#25.button(8, 1600, 272, 0)
+[09:52:30.393248] {Default Queue}  -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#44, wl_surface#41)
+[09:52:30.393290] {Default Queue}  -> xdg_surface#44.get_popup(new id xdg_popup#46, nil, xdg_positioner#45)
+[09:52:30.393302] {Default Queue}  -> zwlr_layer_surface_v1#38.get_popup(xdg_popup#46)
+[09:52:31.973828] {Default Queue} wl_keyboard#24.leave(25, wl_surface#33)
+[09:52:31.973858] {Default Queue} wl_keyboard#24.enter(26, wl_surface#41, array[0])
+[09:52:31.973908] {Default Queue} wl_pointer#25.enter(29, wl_surface#41, 24.00000000, 12.00000000)
+[09:52:31.979644] {Default Queue}  -> xdg_popup#46.destroy()
+[09:52:31.986619] {Default Queue} wl_keyboard#24.leave(31, nil)
+
+fcitx-overlay-space
+[09:52:03.949011] {Default Queue}  -> zwlr_layer_shell_v1#37.get_layer_surface(new id zwlr_layer_surface_v1#38, wl_surface#33, wl_output#22, 3, "omasnap")
+[09:52:04.222573] {Default Queue} wl_keyboard#24.enter(2, wl_surface#33, array[0])
+[09:52:04.222620] {Default Queue} wl_pointer#25.enter(4, wl_surface#33, 422.00000000, 348.00000000)
+[09:52:05.931795] {Default Queue} wl_pointer#25.button(7, 1450, 272, 1)
+[09:52:06.082206] {Default Queue} wl_pointer#25.button(8, 1600, 272, 0)
+[09:52:06.693705] {Default Queue}  -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#44, wl_surface#41)
+[09:52:06.693802] {Default Queue}  -> xdg_surface#44.get_popup(new id xdg_popup#46, nil, xdg_positioner#45)
+[09:52:06.693823] {Default Queue}  -> zwlr_layer_surface_v1#38.get_popup(xdg_popup#46)
+[09:52:08.344630] {Default Queue}  -> xdg_popup#46.destroy()
+
+fcitx-window-click
+[09:54:49.077266] {Default Queue}  -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#37, wl_surface#33)
+[09:54:49.448440] {Default Queue} wl_keyboard#24.enter(3, wl_surface#33, array[0])
+[09:54:49.448714] {Default Queue} wl_pointer#25.enter(5, wl_surface#33, 240.00000000, 282.00000000)
+[09:54:50.867277] {Default Queue} wl_pointer#25.button(8, 1450, 272, 1)
+[09:54:51.017743] {Default Queue} wl_pointer#25.button(9, 1600, 272, 0)
+[09:54:51.643558] {Default Queue}  -> xdg_wm_base#3.get_xdg_surface(new id xdg_surface#45, wl_surface#41)
+[09:54:51.643629] {Default Queue}  -> xdg_surface#45.get_popup(new id xdg_popup#47, xdg_surface#37, xdg_positioner#46)
+[09:54:53.369817] {Default Queue} wl_pointer#25.enter(26, wl_surface#41, 24.00000000, 12.00000000)
+[09:54:54.241140] {Default Queue} wl_pointer#25.button(27, 1450, 272, 1)
+[09:54:54.391923] {Default Queue} wl_pointer#25.button(28, 1600, 272, 0)
+[09:54:54.425619] {Default Queue}  -> xdg_popup#47.destroy()
+
+wayland-overlay-click
+[09:54:28.766838] {Default Queue}  -> zwlr_layer_shell_v1#41.get_layer_surface(new id zwlr_layer_surface_v1#42, wl_surface#37, wl_output#26, 3, "omasnap")
+[09:54:28.870066] {Default Queue} wl_keyboard#28.enter(2, wl_surface#37, array[0])
+[09:54:28.870130] {Default Queue} wl_pointer#29.enter(4, wl_surface#37, 422.00000000, 348.00000000)
+[09:54:30.822102] {Default Queue} wl_pointer#29.button(7, 1450, 272, 1)
+[09:54:30.972771] {Default Queue} wl_pointer#29.button(8, 1600, 272, 0)
+[09:54:34.409365] {Default Queue} zwp_text_input_v3#18.commit_string("你好")
+
+ImageMagick pixel signatures
+1e20d93be2df7caea1ae28e93bafdf3f22b9622870bae5ce73ea323e30db23ce fcitx-overlay-click-after-detail.png
+8492b095dfce63e28ede999b59cd16889d1ac1f2244978d2e982c846edb625a7 fcitx-overlay-click-before-detail.png
+1e20d93be2df7caea1ae28e93bafdf3f22b9622870bae5ce73ea323e30db23ce fcitx-overlay-click-hover-detail.png
+e8144f67dd03dc83fe3c7873d878a3b5d1282f48f11570e083a78efebc870c62 fcitx-overlay-space-after-detail.png
+8492b095dfce63e28ede999b59cd16889d1ac1f2244978d2e982c846edb625a7 fcitx-overlay-space-before-detail.png
+e8144f67dd03dc83fe3c7873d878a3b5d1282f48f11570e083a78efebc870c62 fcitx-window-click-after-detail.png
+8492b095dfce63e28ede999b59cd16889d1ac1f2244978d2e982c846edb625a7 fcitx-window-click-before-detail.png
+8d8bf61470581af9afa04c48df6af574e6cff576041abb024a5bb0370aebf877 fcitx-window-click-hover-detail.png
+e8144f67dd03dc83fe3c7873d878a3b5d1282f48f11570e083a78efebc870c62 wayland-overlay-click-after-detail.png
+e554f7d845026883dae31b4179caafe262fd60a92be43196dacd571041064e18 wayland-overlay-click-before-detail.png
+9b33382ee56865b2765ee9291975b76651dca8bfb0ac4a915b266a95ce9fae97 wayland-overlay-click-hover-detail.png
