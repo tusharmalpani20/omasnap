@@ -1,0 +1,7 @@
+Run 0 timed vs clean = 29952 changed pixels, before vs restored = 0, before vs timed = 0
+Run 1 timed vs clean = 0 changed pixels, before vs restored = 0, before vs timed = 29952
+Run 1 pinned vs kept = 0 changed pixels, clean vs kept = 29952
+Run 2 timed vs clean = 0 changed pixels, before vs restored = 0, before vs timed = 29952
+Run 2 pinned vs kept = 0 changed pixels, clean vs kept = 29952
+Run 3 timed vs clean = 0 changed pixels, before vs restored = 0, before vs timed = 29952
+Run 3 pinned vs kept = 0 changed pixels, clean vs kept = 29952
