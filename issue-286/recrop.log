@@ -1,0 +1,16 @@
+CW + crop + CW pass
+CW + crop + CCW pass
+CW + crop + H pass
+CW + crop + V pass
+CCW + crop + CW pass
+CCW + crop + CCW pass
+CCW + crop + H pass
+CCW + crop + V pass
+H + crop + CW pass
+H + crop + CCW pass
+H + crop + H pass
+H + crop + V pass
+V + crop + CW pass
+V + crop + CCW pass
+V + crop + H pass
+V + crop + V pass
