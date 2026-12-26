@@ -475,8 +475,10 @@ bool runPinLayoutSmoke(QString &error) {
       pinFocusDispatch(title) !=
           QStringLiteral("hl.dsp.focus({ window = \"address:0x1234\" })") ||
       !pinFocusKeepingPointer(title).contains(
-          QStringLiteral("pcall(hl.dispatch, hl.dsp.focus({ window = "
-                         "\"address:0x1234\" }))")) ||
+          QStringLiteral("local focus = hl.dsp.focus({ window = "
+                         "\"address:0x1234\" }); "
+                         "hl.config({ cursor = { no_warps = true } }); "
+                         "local ok, err = pcall(hl.dispatch, focus);")) ||
       !pinFocusKeepingPointer(title).contains(
           QStringLiteral("hl.config({ cursor = { no_warps = warps } })"))) {
     error = QStringLiteral("Hyprland dispatch expressions were malformed");

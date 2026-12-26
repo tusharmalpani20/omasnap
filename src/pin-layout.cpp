@@ -304,8 +304,9 @@ QString pinFocusKeepingPointer(const QString &address) {
   return QStringLiteral(
              "local warps = hl.get_config(\"cursor.no_warps\"); "
              "if warps == nil then error(\"cursor.no_warps unavailable\") end; "
+             "local focus = %1; "
              "hl.config({ cursor = { no_warps = true } }); "
-             "local ok, err = pcall(hl.dispatch, %1); "
+             "local ok, err = pcall(hl.dispatch, focus); "
              "hl.config({ cursor = { no_warps = warps } }); "
              "if not ok then error(err) end")
       .arg(pinFocusDispatch(address));
