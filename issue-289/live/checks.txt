@@ -1,0 +1,47 @@
+Hyprland 0.57.2, nested, Intel Iris Xe, headless portrait output
+2560x1440 at (0,0), 1920x1080 transform 3 at (2560,-226), both scale 1
+Local region (109,103) through (971,1812) exclusive, 862 x 1709
+RGB8 SHA-256 after cropping fullscreen captures and removing alpha
+full.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+grim-region.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+grim.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+release-default.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+release-full.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+release-save.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+smart.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+fullscreen.png 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+fullscreen.png is the original synthetic chart. full.png and smart.png are from dc5b42c.
+release-* are from Omasnap 1.27.0-1. release-default.png is the full pin file.
+Selected Wayland client events
+full
+[08:12:36.559629] {Default Queue} ext_image_copy_capture_session_v1#9.buffer_size(1080, 1920)
+[08:12:36.559708] {Default Queue} ext_image_copy_capture_frame_v1#12.transform(0)
+smart
+[08:12:36.641547] {Default Queue} ext_image_copy_capture_session_v1#9.buffer_size(1080, 1920)
+[08:12:36.641622] {Default Queue} ext_image_copy_capture_frame_v1#12.transform(0)
+[08:12:37.624914] {Default Queue} wl_pointer#30.motion(1150, 109.00000000, 103.00000000)
+[08:12:37.775585] {Default Queue} wl_pointer#30.button(11, 1450, 272, 1)
+[08:12:37.925928] {Default Queue} wl_pointer#30.motion(1600, 540.00000000, 950.00000000)
+[08:12:38.076244] {Default Queue} wl_pointer#30.motion(1900, 971.00000000, 1812.00000000)
+[08:12:38.226746] {Default Queue} wl_pointer#30.button(12, 2200, 272, 0)
+release-full
+[08:12:38.942241] {Default Queue} ext_image_copy_capture_session_v1#9.buffer_size(1080, 1920)
+[08:12:38.942399] {Default Queue} ext_image_copy_capture_frame_v1#12.transform(0)
+release-save
+[08:12:39.484868] {Default Queue} ext_image_copy_capture_session_v1#9.buffer_size(1080, 1920)
+[08:12:39.485077] {Default Queue} ext_image_copy_capture_frame_v1#12.transform(0)
+[08:12:40.462321] {Default Queue} wl_pointer#30.motion(1150, 240.00000000, 460.00000000)
+[08:12:40.613076] {Default Queue} wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+[08:12:40.763748] {Default Queue} wl_pointer#30.button(20, 1750, 272, 1)
+[08:12:40.914089] {Default Queue} wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+[08:12:41.064457] {Default Queue} wl_pointer#30.motion(2200, 971.00000000, 1812.00000000)
+[08:12:41.215017] {Default Queue} wl_pointer#30.button(21, 2500, 272, 0)
+release-default
+[08:12:41.847674] {Default Queue} ext_image_copy_capture_session_v1#9.buffer_size(1080, 1920)
+[08:12:41.847794] {Default Queue} ext_image_copy_capture_frame_v1#12.transform(0)
+[08:12:42.827490] {Default Queue} wl_pointer#30.motion(1150, 240.00000000, 460.00000000)
+[08:12:42.978439] {Default Queue} wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+[08:12:43.128749] {Default Queue} wl_pointer#30.button(29, 1750, 272, 1)
+[08:12:43.279165] {Default Queue} wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+[08:12:43.429612] {Default Queue} wl_pointer#30.motion(2200, 971.00000000, 1812.00000000)
+[08:12:43.579902] {Default Queue} wl_pointer#30.button(30, 2500, 272, 0)
