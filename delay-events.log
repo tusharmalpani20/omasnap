@@ -1,0 +1,9 @@
+ 0.00s  $ omasnap fullscreen --save --delay 3
+ 0.03s  Capturing in 3 s. Run omasnap again to cancel.
+ 1.33s  Input fixture changed during the wait.
+ 3.12s  Saved PNG matches the new input pixel for pixel.
+ 4.72s  $ omasnap fullscreen --save --delay 30
+ 4.75s  Capturing in 30 s. Run omasnap again to cancel.
+ 6.15s  $ omasnap
+ 6.18s  Asked the running omasnap (pid 46) to quit
+ 6.18s  Cancelled. No second PNG. Lock released.

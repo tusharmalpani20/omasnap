@@ -1,0 +1,16 @@
+before 1
+scale 1.00: Fractional drag resampled native pixels in the editor
+before 1.25
+scale 1.25: Fractional drag resampled native pixels in the editor
+before 1.5
+scale 1.50: Fractional drag resampled native pixels in the editor
+before 2
+scale 2.00: Fractional drag resampled native pixels in the editor
+after 1
+scale 1.00: pass
+after 1.25
+scale 1.25: pass
+after 1.5
+scale 1.50: pass
+after 2
+scale 2.00: pass
