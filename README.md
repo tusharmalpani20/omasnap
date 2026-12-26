@@ -622,6 +622,14 @@ external crop handles,
 and the native-pixel
 measurement readout on a scaled monitor.
 
+To check the actual pixels saved while a preview is visible, run
+`tests/preview-grab.sh --disposable-session` after `bin/build` **only in a
+disposable Hyprland session**. It saves full screenshots under
+`build/smoke-output/`. Use one static 1× output without magenta, animations,
+notifications or other pins. This optional check uses `grim` and ImageMagick
+to verify that a timed card disappears for the grab and returns afterwards,
+while a kept pin remains in the saved image.
+
 For live launch profiling, the binary has an opt-in millisecond trace from `main()`
 through the first completed overlay paint:
 
