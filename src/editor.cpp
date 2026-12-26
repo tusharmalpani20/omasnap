@@ -15,6 +15,7 @@
 #include "recent-snaps.hpp"
 #include "scroll-capture.hpp"
 #include "startup-timing.hpp"
+#include "state-marker.hpp"
 #include "text-band.hpp"
 
 #include <QtConcurrent/QtConcurrentRun>
@@ -92,7 +93,23 @@ public:
     }
   }
   using QPlainTextEdit::cursorRect;
+  using QPlainTextEdit::inputMethodQuery;
   using QPlainTextEdit::setViewportMargins;
+
+  // The zero cursorWidth that hides the native caret also gives input methods
+  // a zero-width cursor rectangle. QInputMethod only maps a valid rectangle
+  // into window coordinates, so fcitx5's Qt plugin, which places its own
+  // candidate window, opened it at the editor's top-left corner instead of
+  // under the caret.
+  QVariant inputMethodQuery(Qt::InputMethodQuery query) const override {
+    QVariant value = QPlainTextEdit::inputMethodQuery(query);
+    if (query == Qt::ImCursorRectangle) {
+      QRectF caret = value.toRectF();
+      caret.setWidth(std::max<qreal>(caret.width(), 1.0));
+      value = caret;
+    }
+    return value;
+  }
 
   void setLogicalWrap(Annotation annotation, qreal canvasWidth) {
     logicalText_ = std::move(annotation);
@@ -372,8 +389,7 @@ qreal strokeHitTolerance(const Annotation &annotation) {
 }
 void translateAnnotation(Annotation &annotation, const QPointF &delta) {
   annotation.start += delta;
-  if (hasEndpointHandles(annotation.kind) ||
-      annotation.kind == Annotation::Kind::Freehand)
+  if (hasEndpointHandles(annotation.kind) || isStrokeKind(annotation.kind))
     annotation.end += delta;
   if (annotation.curveControl)
     *annotation.curveControl += delta;
@@ -901,12 +917,6 @@ CaptureEditor::CaptureEditor(CaptureData capture, CaptureMode mode,
       setStatus(result.error);
       return;
     }
-    QString clipboardError;
-    if (!copyTextToClipboard(result.text, clipboardError)) {
-      dismissOcrOverlay();
-      setStatus(clipboardError);
-      return;
-    }
     const QString shown = result.text.trimmed();
     if (shown.isEmpty()) {
       dismissOcrOverlay();
@@ -938,6 +948,12 @@ CaptureEditor::CaptureEditor(CaptureData capture, CaptureMode mode,
 
   connect(&reopenWatcher_, &QFutureWatcher<ReopenResult>::finished, this,
           [this] { completeReopenRecent(reopenWatcher_.result()); });
+
+  connect(&clipboardCopyWatcher_, &QFutureWatcher<void>::finished, this,
+          [this] {
+            clipboardCopyBusy_ = false;
+            startPendingClipboardCopy();
+          });
 
   connect(&snapshotWatcher_, &QFutureWatcher<bool>::finished, this, [this] {
     snapshotBusy_ = false;
@@ -1094,6 +1110,7 @@ CaptureEditor::CaptureEditor(CaptureData capture, CaptureMode mode,
       (quickOutputMode_ == QuickOutputMode::None ||
        quickOutputMode_ == QuickOutputMode::CopyAndPreview)) {
     startupTimingMark("recent shelf load dispatch starting");
+    recentsHidden_ = !stateMarkerSet(QStringLiteral("recents-shown"));
     loadRecents();
     startupTimingMark("recent shelf load dispatched");
   }
@@ -1107,9 +1124,16 @@ CaptureEditor::~CaptureEditor() {
   // the instance lock first so another capture cannot terminate this save.
   disconnect(&finishWatcher_, nullptr, this, nullptr);
   disconnect(&pinWatcher_, nullptr, this, nullptr);
+  disconnect(&clipboardCopyWatcher_, nullptr, this, nullptr);
   finishWatcher_.waitForFinished();
   pinWatcher_.waitForFinished();
   dismissFuture_.waitForFinished();
+  clipboardCopyWatcher_.waitForFinished();
+  if (!pendingClipboardHex_.isEmpty()) {
+    QString clipboardError;
+    static_cast<void>(copyTextToClipboard(
+        std::exchange(pendingClipboardHex_, {}), clipboardError));
+  }
   // An accepted Save As owns its pixels. Finish it before application/static
   // teardown, after the editor surface and instance lock have been released.
   saveAsFuture_.waitForFinished();
@@ -1491,24 +1515,9 @@ QString CaptureEditor::toolStatus() const {
   case Tool::Select:
     return QStringLiteral("Select · drag moves layers · Ctrl+wheel zooms · "
                           "outer handles crop");
-  case Tool::Spotlight: {
-    const QString shape =
-        spotlightShape_ == SpotlightShape::Ellipse ? QStringLiteral("ellipse")
-        : spotlightShape_ == SpotlightShape::Rectangle
-            ? QStringLiteral("rectangle")
-            : QStringLiteral("rounded");
-    const QString zoom =
-        spotlightMagnification_ <= 1.0
-            ? QStringLiteral("no zoom")
-            : QStringLiteral("%1×").arg(spotlightMagnification_, 0, 'f', 1);
-    const QString ring =
-        spotlightBorder_ <= 0.0
-            ? QStringLiteral("no border")
-            : QStringLiteral("border %1").arg(qRound(spotlightBorder_));
-    return QStringLiteral("Spotlight · %1 · %2 · %3 · S cycles shape · wheel "
-                          "zooms · Alt+wheel border")
-        .arg(shape, zoom, ring);
-  }
+  case Tool::Spotlight:
+    return spotlightStatus(spotlightShape_, spotlightMagnification_,
+                           spotlightBorder_);
   case Tool::Redact:
     return QStringLiteral("Redact · %1 · D toggles style")
         .arg(redactionStyleName(redactionStyle_).toLower());
@@ -1536,7 +1545,9 @@ QString CaptureEditor::toolStatus() const {
                           "it circular")
         .arg(size);
   case Tool::Cut:
-    return QStringLiteral("Cut · drag a band to remove it");
+    return cutInsertHint()
+               ? QStringLiteral("Insert a band · drag across")
+               : QStringLiteral("Cut · drag a band to remove it");
   case Tool::Highlighter:
     return highlighterStatus();
   case Tool::Freehand:
@@ -2149,18 +2160,22 @@ bool CaptureEditor::focusNextPrevChild(bool next) {
   return QWidget::focusNextPrevChild(next);
 }
 
-QSizeF CaptureEditor::windowLegendSize() const {
+int CaptureEditor::windowLegendHeight(int windowWidth) const {
+  if (!shortcutGuide_->expanded())
+    return 0;
   // Chrome fonts are pinned in code; only available width changes layout.
-  if (legendWidth_ != width()) {
-    legendWidth_ = width();
-    legendSize_ = hotkeyLegendAnchoredSize(editorHotkeyEntries(), width() - 28.0);
+  if (legendWidth_ != windowWidth) {
+    legendWidth_ = windowWidth;
+    legendHeight_ =
+        hotkeyLegendAnchoredSize(editorHotkeyEntries(), windowWidth - 28.0)
+            .height();
   }
-  return legendSize_;
+  return legendHeight_;
 }
 
 qreal CaptureEditor::toolbarTop() const {
   if (windowedPresentation_)
-    return 14 + windowLegendSize().height() + 42;
+    return 14 + windowLegendHeight(width()) + 42;
   return kToolbarTop;
 }
 
@@ -2185,9 +2200,7 @@ qreal CaptureEditor::chromeAnchorTop() const {
 qreal CaptureEditor::contentBandTop() const {
   if (!windowedPresentation_)
     return 60;
-  return 14 +
-         windowLegendSize().height() +
-         42 + 36;
+  return toolbarTop() + 36;
 }
 
 QRectF CaptureEditor::baseImageRect() const {
@@ -2729,7 +2742,9 @@ CaptureEditor::toolbarButtons(QVector<qreal> *groupDividers,
       QStringLiteral("Redact · D · %1 · D again toggles")
           .arg(redactionStyleName(redactionStyle_)));
   add(36, QStringLiteral("tool-cut"), {},
-      QStringLiteral("Cut out a band · X · drag across"));
+      cutInsertHint()
+          ? QStringLiteral("Insert a band · drag across")
+          : QStringLiteral("Cut out a band · X · drag across"));
   add(36, QStringLiteral("tool-text"), {},
       QStringLiteral("%1 text · T · %2 · %3 · T again cycles style · "
                      "Shift+T cycles font · Wheel")
@@ -2966,6 +2981,7 @@ void CaptureEditor::commitOp(Operation op) {
 void CaptureEditor::commitAnnotate(Annotation annotation) {
   if (annotation.id == 0)
     annotation.id = nextAnnotationId_++;
+  annotation.redactionMosaic = {};
   Operation op;
   op.type = Operation::Type::Annotate;
   op.annotations = {std::move(annotation)};
@@ -2981,6 +2997,7 @@ void CaptureEditor::commitPatch(const QVector<int> &indices) {
     Annotation annotation = annotations_.at(index);
     if (annotation.id == 0)
       annotation.id = nextAnnotationId_++;
+    annotation.redactionMosaic = {};
     op.annotations.push_back(std::move(annotation));
   }
   if (op.annotations.isEmpty())
@@ -3006,6 +3023,15 @@ void CaptureEditor::commitCrop(const QRectF &crop) {
   op.type = Operation::Type::Crop;
   op.crop = crop;
   commitOp(std::move(op));
+}
+
+bool CaptureEditor::cutInsertHint() const {
+  if (tool_ != Tool::Cut)
+    return false;
+  if (cutDragActive_)
+    return liveCut_.insert;
+  return QGuiApplication::queryKeyboardModifiers().testFlag(
+      Qt::ControlModifier);
 }
 
 void CaptureEditor::commitCut(CutOp cut) {
@@ -3151,6 +3177,8 @@ void CaptureEditor::replayLog() {
   const QSize startSize =
       pristineLogicalSize_.isEmpty() ? capture_.previewSize
                                      : pristineLogicalSize_;
+  QSize logicalSize = startSize;
+  QSize sourceSize = pristineSource_.size();
   QRectF selection{QPointF(), QSizeF(startSize)};
   BackgroundStyle background = BackgroundStyle::None;
   bool imageShadow = true;
@@ -3195,6 +3223,11 @@ void CaptureEditor::replayLog() {
             });
         if (match != annotations.end()) {
           Annotation updated = annotation;
+          // Raising a layer or toggling its style keeps the clipped tiles.
+          // Moving or resizing it samples the newly covered area instead.
+          if (updated.start == match->start && updated.end == match->end &&
+              updated.redactionSeed == match->redactionSeed)
+            updated.redactionMosaic = match->redactionMosaic;
           annotations.erase(match);
           annotations.push_back(std::move(updated));
         }
@@ -3209,16 +3242,56 @@ void CaptureEditor::replayLog() {
       break;
     case Operation::Type::Cut: {
       const bool horizontal = op.cut.orientation == Qt::Horizontal;
-      const qreal lo = op.cut.logicalStart;
-      const qreal hi = op.cut.logicalEnd;
-      const qreal band = hi - lo;
+      int &pixels = horizontal ? sourceSize.rheight() : sourceSize.rwidth();
+      int &logical = horizontal ? logicalSize.rheight() : logicalSize.rwidth();
+      const int pixelBand = op.cut.sourceEnd - op.cut.sourceStart;
+      const int band = op.cut.logicalEnd - op.cut.logicalStart;
+      if (pixelBand <= 0 || band <= 0 || (!op.cut.insert && pixelBand >= pixels))
+        break;
+
+      prepareRedactionMosaics(annotations, pristineSource_, sourceSize, logicalSize,
+                              selection, cuts, &op.cut);
+      // The drag rounds outwards independently in native and logical pixels.
+      // Follow the exact source pixels so a fractional cut cannot discard a
+      // redaction that still covers a surviving column or row.
+      const qreal oldScale = static_cast<qreal>(pixels) / logical;
+      // A near-full HiDPI cut can round out to the entire logical extent.
+      // Keep one logical pixel for the surviving native rows or columns.
+      const int delta = op.cut.insert ? band : -std::min(band, logical - 1);
+      pixels += op.cut.insert ? pixelBand : -pixelBand;
+      logical += delta;
+      const qreal newScale = static_cast<qreal>(pixels) / logical;
+      const qreal origin = horizontal ? selection.top() : selection.left();
+      if (!op.cut.insert) {
+        // Cuts address the whole capture. Layers are relative to this crop.
+        const qreal lo = op.cut.sourceStart / oldScale - origin;
+        const qreal hi = op.cut.sourceEnd / oldScale - origin;
+        // Discard fully removed layers before clamping survivors to the seam.
+        // A label or counter follows its single anchor point.
+        annotations.removeIf([&](const Annotation &annotation) {
+          if (annotation.kind == Annotation::Kind::Text ||
+              annotation.kind == Annotation::Kind::Marker) {
+            const qreal anchor = horizontal ? annotation.start.y()
+                                            : annotation.start.x();
+            return anchor >= lo && anchor < hi;
+          }
+          const QRectF bounds = annotationBounds(annotation);
+          const qreal first = horizontal ? bounds.top() : bounds.left();
+          const qreal last = horizontal ? bounds.bottom() : bounds.right();
+          return first >= lo && first < hi && last <= hi;
+        });
+      }
+      const auto shift = [&](QPointF &point) {
+        qreal &value = horizontal ? point.ry() : point.rx();
+        const qreal pixel = (value + origin) * oldScale;
+        const qreal shifted =
+            op.cut.insert
+                ? shiftForInsert(pixel, op.cut.sourceStart, pixelBand)
+                : shiftForCut(pixel, op.cut.sourceStart, op.cut.sourceEnd);
+        if (shifted != pixel || oldScale != newScale)
+          value = shifted / newScale - origin;
+      };
       for (Annotation &annotation : annotations) {
-        auto shift = [&](QPointF &point) {
-          if (horizontal)
-            point.setY(shiftForCut(point.y(), lo, hi));
-          else
-            point.setX(shiftForCut(point.x(), lo, hi));
-        };
         shift(annotation.start);
         shift(annotation.end);
         if (annotation.curveControl)
@@ -3228,13 +3301,13 @@ void CaptureEditor::replayLog() {
         for (QPointF &point : annotation.rawPoints)
           shift(point);
       }
-      if (band > 0.0) {
-        if (horizontal)
-          selection.setHeight(std::max<qreal>(1.0, selection.height() - band));
-        else
-          selection.setWidth(std::max<qreal>(1.0, selection.width() - band));
-      }
-      cuts.push_back(op.cut);
+      if (horizontal)
+        selection.setHeight(std::max<qreal>(1.0, selection.height() + delta));
+      else
+        selection.setWidth(std::max<qreal>(1.0, selection.width() + delta));
+      CutOp applied = op.cut;
+      applied.logicalEnd = applied.logicalStart + std::abs(delta);
+      cuts.push_back(applied);
       break;
     }
     }
@@ -3248,6 +3321,9 @@ void CaptureEditor::replayLog() {
     cuts_ = std::move(cuts);
     refreshComposedCapture();
   }
+  // Use the same native palette before the first cut as during cut replay.
+  prepareRedactionMosaics(annotations_, capture_.source, sourceSize, logicalSize,
+                          selection, {});
   if (!selection.isEmpty())
     selection_ = selection;
   refreshCanvasRect();
@@ -3987,19 +4063,41 @@ void CaptureEditor::runOcr(const QRectF &localSelection) {
     ocrAnnotations.push_back(std::move(adjusted));
   }
 
-  // Render the OCR crop and recognize on the worker pool; a full-resolution
-  // selection would otherwise stall the overlay while tesseract runs.
+  // Render the OCR crop, recognize, and copy on the worker pool; both
+  // tesseract and wl-copy/wl-paste would otherwise stall the GUI thread.
+  // Clear any queued eyedropper copy and wait for an in-flight one so an older
+  // sampled hex cannot overwrite the OCR text.
+  pendingClipboardHex_.clear();
+  QFuture<void> pendingClipboardCopy = clipboardCopyWatcher_.future();
   const CaptureData captureCopy = capture_;
-  ocrWatcher_.setFuture(QtConcurrent::run([captureCopy, target,
-                                           ocrAnnotations]() mutable {
-    OcrResult result;
-    const QImage image = renderCapture(captureCopy, target, ocrAnnotations,
-                                       BackgroundStyle::None);
-    if (image.isNull())
-      result.error = QStringLiteral("Could not prepare image for OCR");
-    else
-      result.text = recognizeText(image, result.error);
-    return result;
+  ocrWatcher_.setFuture(QtConcurrent::run(
+      [captureCopy, target, ocrAnnotations, pendingClipboardCopy]() mutable {
+        OcrResult result;
+        const QImage image = renderCapture(captureCopy, target, ocrAnnotations,
+                                           BackgroundStyle::None);
+        if (image.isNull()) {
+          result.error = QStringLiteral("Could not prepare image for OCR");
+          return result;
+        }
+        result.text = recognizeText(image, result.error);
+        if (!result.error.isEmpty() || result.text.trimmed().isEmpty())
+          return result;
+        pendingClipboardCopy.waitForFinished();
+        QString clipboardError;
+        if (!copyTextToClipboard(result.text, clipboardError))
+          result.error = clipboardError;
+        return result;
+      }));
+}
+
+void CaptureEditor::startPendingClipboardCopy() {
+  if (clipboardCopyBusy_ || pendingClipboardHex_.isEmpty())
+    return;
+  clipboardCopyBusy_ = true;
+  const QString hex = std::exchange(pendingClipboardHex_, {});
+  clipboardCopyWatcher_.setFuture(QtConcurrent::run([hex] {
+    QString clipboardError;
+    static_cast<void>(copyTextToClipboard(hex, clipboardError));
   }));
 }
 
@@ -4155,12 +4253,18 @@ void CaptureEditor::finish(OutputMode mode) {
       appFilenameSlug(dominantAppClass(capture_.windows, selection_));
   const auto launcher = processLauncher_;
   const bool savedPreview = phase_ == Phase::Edit;
+  QFuture<void> pendingClipboardCopy;
+  if (mode != OutputMode::Save) {
+    pendingClipboardHex_.clear();
+    pendingClipboardCopy = clipboardCopyWatcher_.future();
+  }
   finishWatcher_.setFuture(QtConcurrent::run([captureCopy, source, log, previous, selection,
                                               annotations, background,
                                               imageShadow, canvasBoundary,
                                               backdrop, appSlug, mode, launcher, savedPreview,
                                               document = pinDocument_,
                                               snapshotsSuppressed, pendingSnapshot,
+                                              pendingClipboardCopy,
                                               workingSource, workingLog](QPromise<FinishResult> &completion) mutable {
     FinishResult result;
     result.mode = mode;
@@ -4195,6 +4299,7 @@ void CaptureEditor::finish(OutputMode mode) {
     const bool autosave = mode == OutputMode::CopyAndPreview &&
                           loadOutputConfig(defaultConfigPath()).autosave;
     if (mode == OutputMode::CopyAndPreview && !autosave) {
+      pendingClipboardCopy.waitForFinished();
       static_cast<void>(launchPinnedCapture(
           image, renderedCaptureLogicalSize(captureCopy, image.size()),
           true, PinLifetime::Timed, result.error, launcher, log.recentId));
@@ -4210,6 +4315,7 @@ void CaptureEditor::finish(OutputMode mode) {
       return;
     }
     if (mode == OutputMode::Copy || mode == OutputMode::Both || autosave) {
+      pendingClipboardCopy.waitForFinished();
       if (!copyPngFileToClipboard(exportPath, error)) {
         QFile::remove(exportPath);
         result.error = error;
@@ -4223,15 +4329,25 @@ void CaptureEditor::finish(OutputMode mode) {
         result.error = error;
         return;
       }
-      if (savedPreview || autosave) {
-        const QString preview = launchPinnedCapture(
+      // Under --notify, the toast is the completion UI for every saved
+      // capture; otherwise a fresh or edited capture keeps its timed preview.
+      const bool preview = (savedPreview || autosave) && !notifySavedCaptures();
+      if (preview) {
+        const QString pin = launchPinnedCapture(
             image, renderedCaptureLogicalSize(captureCopy, image.size()), false,
             PinLifetime::Timed, result.error, launcher, log.recentId, result.saved);
-        if (preview.isEmpty()) {
+        if (pin.isEmpty()) {
           result.error = QStringLiteral("Saved to %1, but could not show its preview: %2")
                              .arg(result.saved, result.error);
           return;
         }
+      } else {
+        sendCaptureNotification(mode == OutputMode::Save
+                                    ? QStringLiteral("Screenshot saved")
+                                    : QStringLiteral("Screenshot saved and copied"),
+                                result.saved, log.recentId, launcher);
+      }
+      if (savedPreview || autosave) {
         result.savedPreview = true;
         if (document)
           document->finishSavedPreview(log, result.saved);
@@ -4257,23 +4373,15 @@ void CaptureEditor::completeFinish(const FinishResult &result) {
   }
   snapshotPath_.clear();
   if (result.savedPreview) {
-    // The saved preview is the completion UI, and its originating preview
-    // has already been retired by the worker.
+    // The worker's toast or saved preview is the completion UI, and the
+    // originating preview already records the saved path.
     close();
     return;
   }
-  if (result.mode == OutputMode::CopyAndPreview) {
-    // The pin is the completion UI; a second notification would repeat it.
-    dismissEditor(false);
-    return;
-  }
+  // A copy-only preview's pin, or a saved capture's toast from the worker,
+  // is the completion UI; only a plain copy still needs telling.
   if (result.mode == OutputMode::Copy)
     sendCaptureNotification(QStringLiteral("Screenshot copied to clipboard"));
-  else if (result.mode == OutputMode::Save)
-    sendCaptureNotification(QStringLiteral("Screenshot saved"), result.saved);
-  else
-    sendCaptureNotification(QStringLiteral("Screenshot saved and copied"),
-                            result.saved);
   dismissEditor(false);
 }
 
@@ -4338,7 +4446,9 @@ void CaptureEditor::handleToolbar(const QString &action) {
   } else if (action == QStringLiteral("tool-cut")) {
     tool_ = Tool::Cut;
     selectedAnnotation_ = -1;
-    setStatus(QStringLiteral("Cut: drag across a band to remove it"));
+    setStatus(cutInsertHint()
+                  ? QStringLiteral("Insert a band · drag across")
+                  : QStringLiteral("Cut: drag across a band to remove it"));
   } else if (action == QStringLiteral("tool-text")) {
     if (tool_ == Tool::Text)
       toggleTextBackground();
@@ -4370,9 +4480,7 @@ void CaptureEditor::handleToolbar(const QString &action) {
   } else if (action == QStringLiteral("custom-color")) {
     usingCustomColor_ = true;
     customColorPickerOpen_ = !customColorPickerOpen_;
-  } else if (action == QStringLiteral("ocr"))
-    runOcr();
-  else if (action == QStringLiteral("background"))
+  } else if (action == QStringLiteral("background"))
     cycleBackground();
   else if (action == QStringLiteral("undo")) {
     undoEdit();
@@ -4438,9 +4546,16 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
   if (event->key() == Qt::Key_Question &&
       !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier |
                               Qt::MetaModifier)) &&
-      !textEditing() && shortcutGuide_->isVisible()) {
-    if (!event->isAutoRepeat())
+      !textEditing() && shortcutGuideAllowed()) {
+    if (!event->isAutoRepeat() &&
+        !(windowedPresentation_ && (dragging_ || panning_))) {
       shortcutGuide_->setExpanded(!shortcutGuide_->expanded());
+      if (windowedPresentation_) {
+        viewZoom_ = std::min(viewZoom_, maxViewZoom());
+        clampViewOffset();
+        updatePointerCursor();
+      }
+    }
     event->accept();
     return;
   }
@@ -4542,6 +4657,22 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
     }
     if (event->key() == Qt::Key_S && !event->modifiers()) {
       setScrollMode(!scrollMode_);
+      return;
+    }
+    if (event->key() == Qt::Key_Space && !event->modifiers()) {
+      if (!event->isAutoRepeat() && !recents_.isEmpty()) {
+        recentsHidden_ = !recentsHidden_;
+        setStateMarker(QStringLiteral("recents-shown"), !recentsHidden_);
+        if (recentsHidden_)
+          setRecentsOpen(false);
+        else
+          trackRecentsHover();
+        setStatus(recentsHidden_ ? QStringLiteral("Recent captures hidden")
+                                 : QStringLiteral("Recent captures shown"));
+        updatePointerCursor();
+        update();
+      }
+      event->accept();
       return;
     }
     if ((event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) &&
@@ -4743,7 +4874,9 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
     }
   } else if (event->key() == Qt::Key_X) {
     tool_ = Tool::Cut;
-    setStatus(QStringLiteral("Cut: drag across a band to remove it"));
+    setStatus(heldModifiers(event->modifiers()).testFlag(Qt::ControlModifier)
+                  ? QStringLiteral("Insert a band · drag across")
+                  : QStringLiteral("Cut: drag across a band to remove it"));
   } else if (event->key() == Qt::Key_T &&
              event->modifiers() == Qt::ShiftModifier) {
     cycleTextFont();
@@ -4779,6 +4912,8 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
       commitBackground(backgroundStyle_, next);
     } else
       cycleBackground();
+  } else if (tool_ == Tool::Cut && event->key() == Qt::Key_Control) {
+    setStatus(QStringLiteral("Insert a band · drag across"));
   } else if (event->key() >= Qt::Key_1 && event->key() <= Qt::Key_8) {
     colorIndex_ = event->key() - Qt::Key_1;
     usingCustomColor_ = false;
@@ -4803,6 +4938,13 @@ void CaptureEditor::keyPressEvent(QKeyEvent *event) {
 
 void CaptureEditor::keyReleaseEvent(QKeyEvent *event) {
   modifiersSeen_ = true;
+  if (tool_ == Tool::Cut && event->key() == Qt::Key_Control &&
+      !cutDragActive_) {
+    setStatus(QStringLiteral("Cut: drag across a band to remove it"));
+    QWidget::keyReleaseEvent(event);
+    update();
+    return;
+  }
   if (event->key() == Qt::Key_Shift &&
       (creationConstraintActive_ || resizeConstraintActive_)) {
     creationConstraintActive_ = false;
@@ -5368,23 +5510,8 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
       }
       const QPointF annotationDelta = selection_.topLeft() - updated.topLeft();
       if (!annotationDelta.isNull()) {
-        for (Annotation &annotation : annotations_) {
-          annotation.start += annotationDelta;
-          if (hasEndpointHandles(annotation.kind))
-            annotation.end += annotationDelta;
-          if (annotation.curveControl)
-            *annotation.curveControl += annotationDelta;
-          if (isStrokeKind(annotation.kind)) {
-            for (QPointF &point : annotation.points)
-              point += annotationDelta;
-            for (QPointF &point : annotation.rawPoints)
-              point += annotationDelta;
-            if (!annotation.points.isEmpty()) {
-              annotation.start = annotation.points.first();
-              annotation.end = annotation.points.last();
-            }
-          }
-        }
+        for (Annotation &annotation : annotations_)
+          translateAnnotation(annotation, annotationDelta);
       }
       selection_ = updated;
       refreshCanvasRect();
@@ -5410,6 +5537,8 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
           Annotation &annotation = annotations_[index];
           annotation = originalSelectedAnnotations_.at(position);
           translateAnnotation(annotation, delta);
+          if (annotation.kind == Annotation::Kind::Redaction && !delta.isNull())
+            annotation.redactionMosaic = {};
         }
         dragChanged_ = true;
       } else {
@@ -5504,6 +5633,10 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
         annotation.curveControl =
             handlePoint * 2.0 - (annotation.start + annotation.end) * 0.5;
       }
+      if (annotation.kind == Annotation::Kind::Redaction &&
+          (annotation.start != originalAnnotation_.start ||
+           annotation.end != originalAnnotation_.end))
+        annotation.redactionMosaic = {};
       }
       dragChanged_ = true;
     }
@@ -5523,6 +5656,9 @@ void CaptureEditor::mouseMoveEvent(QMouseEvent *event) {
         liveCut_.orientation = std::abs(delta.y()) >= std::abs(delta.x())
                                     ? Qt::Horizontal
                                     : Qt::Vertical;
+        liveCut_.insert =
+            liveCut_.insert || heldModifiers(event->modifiers())
+                                   .testFlag(Qt::ControlModifier);
         // Lock the source/preview mapping together with the drag axis. The
         // capture remains unchanged until this preview is committed.
         cutDragOriginOffset_ = liveCut_.orientation == Qt::Horizontal
@@ -5832,16 +5968,15 @@ void CaptureEditor::mousePressEvent(QMouseEvent *event) {
       annotations_[selectedAnnotation_].color = customColor_;
       commitPatch({selectedAnnotation_});
     }
-    QString clipboardError;
-    static_cast<void>(copyTextToClipboard(
-        customColor_.name(QColor::HexRgb).toUpper(), clipboardError));
+    const QString hex = customColor_.name(QColor::HexRgb).toUpper();
+    pendingClipboardHex_ = hex;
+    startPendingClipboardCopy();
     // Sampling a color is something you do in order to keep working: it
     // hands back the tool that was in hand, and leaves the layer it just
     // recolored selected so another color can be tried on it. Dropping both
     // meant that taking a color cost you your place twice over.
     tool_ = toolBeforeEyedropper_;
-    setStatus(QStringLiteral("Sampled %1").arg(
-        customColor_.name(QColor::HexRgb).toUpper()));
+    setStatus(QStringLiteral("Sampled %1").arg(hex));
     updatePointerCursor();
     update();
     return;
@@ -6015,9 +6150,12 @@ void CaptureEditor::mousePressEvent(QMouseEvent *event) {
   } else if (tool_ == Tool::Cut) {
     // Activation waits for a dominant drag axis (see mouseMoveEvent); a
     // plain click never crosses that threshold and mouseReleaseEvent treats
-    // it as a no-op.
+    // it as a no-op. Ctrl at press arms insert; the 3px lock records it.
     cutDragStart_ = point;
     cutDragActive_ = false;
+    liveCut_ = {};
+    liveCut_.insert = heldModifiers(event->modifiers())
+                          .testFlag(Qt::ControlModifier);
     dragging_ = true;
     interaction_ = Interaction::None;
   } else {
@@ -6180,23 +6318,28 @@ void CaptureEditor::mouseReleaseEvent(QMouseEvent *event) {
     const qreal band = hi - lo;
     const qreal extent =
         horizontal ? selection_.height() : selection_.width();
-    if (band <= 0.0 || band >= extent) {
-      // Full-extent (or empty) band: toAnnotationPoint clamps lo/hi to
-      // [0, extent], so an edge-to-edge drag on a full selection lands
-      // exactly here. removeBand() no-ops on this band, so applying it
-      // would still shrink composedLogicalSize/selection_ while the actual
-      // pixels don't shrink -- desyncing preview size from the source
-      // aspect. Bail out instead.
+    const bool coversSelection =
+        liveCut_.sourceStart <= std::floor(cutDragOriginOffset_ * cutDragRatio_) &&
+        liveCut_.sourceEnd >=
+            std::ceil((cutDragOriginOffset_ + extent) * cutDragRatio_);
+    if (band <= 0.0 || (!liveCut_.insert && (band >= extent || coversSelection))) {
+      // Full-extent (or empty) remove is a no-op in removeBand(), so
+      // applying it would still shrink composedLogicalSize/selection_
+      // while the pixels stay put. Insert may grow past the current
+      // extent. Empty always bails.
       cutDragActive_ = false;
       refreshComposedCapture();
-      setStatus(QStringLiteral("Cut too large — nothing left"));
+      setStatus(liveCut_.insert ? QStringLiteral("Insert too small")
+                                : QStringLiteral("Cut too large — nothing left"));
       updatePointerCursor();
       update();
       return;
     }
     cutDragActive_ = false;
     commitCut(liveCut_);
-    setStatus(QStringLiteral("Cut applied · Ctrl+Z to undo"));
+    setStatus(liveCut_.insert
+                  ? QStringLiteral("Band inserted · Ctrl+Z to undo")
+                  : QStringLiteral("Cut applied · Ctrl+Z to undo"));
     updatePointerCursor();
     update();
     return;
@@ -6971,7 +7114,7 @@ bool CaptureEditor::waitForRecents() {
 
 QVector<CaptureEditor::RecentCard>
 CaptureEditor::recentCards(qreal fan) const {
-  if (phase_ != Phase::Select || recents_.isEmpty())
+  if (phase_ != Phase::Select || recentsHidden_ || recents_.isEmpty())
     return {};
   // Card 0 is the newest and sits on top of the stack; fanned, it is the
   // topmost of the column. Each keeps its own aspect inside the card box.
@@ -7248,6 +7391,11 @@ QVector<QPair<QString, QString>> CaptureEditor::captureHotkeyEntries() const {
                   quickOutputMode_ == QuickOutputMode::None
                       ? QStringLiteral("Annotate after capture: on")
                       : QStringLiteral("Annotate after capture: off")});
+  if (!recents_.isEmpty())
+    hotkeys.insert(hotkeys.size() - 1,
+                   {QStringLiteral("Space"),
+                    recentsHidden_ ? QStringLiteral("Recent captures: hidden")
+                                   : QStringLiteral("Recent captures: shown")});
   return hotkeys;
 }
 
@@ -7350,7 +7498,7 @@ QVector<QPair<QString, QString>> editorHotkeyEntries() {
           {QStringLiteral("F / H"), QStringLiteral("Freehand / Highlighter")},
           {QStringLiteral("C"), QStringLiteral("Marker")},
           {QStringLiteral("R / E"), QStringLiteral("Rectangle / Ellipse")},
-          {QStringLiteral("X"), QStringLiteral("Cut out a band")},
+          {QStringLiteral("X"), QStringLiteral("Cut out a band · Ctrl inserts")},
           {QStringLiteral("T"), QStringLiteral("Text")},
           {QStringLiteral("Double click"), QStringLiteral("Edit text layer")},
           {QStringLiteral("1–8"), QStringLiteral("Color")},
@@ -7481,6 +7629,11 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   if (redactionLayerCache_.isNull() ||
       cachedCommittedRedactions_ != committedRedactions) {
     cachedCommittedRedactions_ = committedRedactions;
+    if (dragging_ && (interaction_ == Interaction::Move ||
+                      isLayerResize(interaction_)))
+      prepareRedactionMosaics(committedRedactions, capture_.source,
+                              capture_.source.size(), capture_.previewSize,
+                              selection_, {});
     redactionLayerCache_ =
         committedRedactions.isEmpty()
             ? redactionBase_
@@ -7491,13 +7644,22 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   QImage redactionLayer = redactionLayerCache_;
   if (dragging_ && interaction_ == Interaction::None &&
       tool_ == Tool::Redact) {
+    const QLineF span = creationSpan(toUnclampedAnnotationPoint(cursor_));
     Annotation preview;
     preview.kind = Annotation::Kind::Redaction;
-    preview.start = dragStart_;
-    preview.end = toUnclampedAnnotationPoint(cursor_);
+    preview.start = span.p1();
+    preview.end = span.p2();
     preview.redactionStyle = redactionStyle_;
     preview.redactionSeed = activeRedactionSeed_;
-    redactionLayer = applyRedactionsScaled(redactionLayerCache_, {preview},
+    // Sample the same native pixels as release, including masks underneath.
+    // The committed grids are shared, so only the new layer needs sampling.
+    committedRedactions.push_back(std::move(preview));
+    if (redactionStyle_ == RedactionStyle::Pixelate)
+      prepareRedactionMosaics(committedRedactions, capture_.source,
+                              capture_.source.size(), capture_.previewSize,
+                              selection_, {});
+    redactionLayer = applyRedactionsScaled(redactionLayerCache_,
+                                           {committedRedactions.constLast()},
                                            selection_, QSizeF(targetSize));
   }
 
@@ -7524,8 +7686,16 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   // Clip to the same live canvas as the mat, including a text draft's growth.
   // Framed leaves carried layers unclipped so its counter ghost can float
   // over the surround.
-  if (!liveOutsidePreview || canvasBoundaryMode_ != CanvasBoundaryMode::Framed)
-    painter.setClipRect(previewClip, Qt::IntersectClip);
+  if (!liveOutsidePreview || canvasBoundaryMode_ != CanvasBoundaryMode::Framed) {
+    if (sourceRadius > 0.0) {
+      QPainterPath cardClip;
+      cardClip.addRoundedRect(previewClip, kCaptureImageRadius,
+                              kCaptureImageRadius);
+      painter.setClipPath(cardClip, Qt::IntersectClip);
+    } else {
+      painter.setClipRect(previewClip, Qt::IntersectClip);
+    }
+  }
   const bool hasSpotlight = showsSpotlight(defaultAnnotations);
   if (hasSpotlight && !redactionLayer.isNull()) {
     // Spotlights sample the complete composed canvas. Build that source only
@@ -7560,14 +7730,16 @@ void CaptureEditor::paintEdit(QPainter &painter) {
       basePainter.setRenderHints(QPainter::SmoothPixmapTransform);
       const BackgroundStyle spotlightBackground = canvas.backdrop;
       paintCaptureBackground(basePainter, defaultLayerSourceRect,
-                             spotlightBackground);
+                             spotlightBackground, customBackdrop_);
       const QRectF sourcePixels(-spotlightCanvas.left() * pixelScale,
                                 -spotlightCanvas.top() * pixelScale,
                                 selection_.width() * pixelScale,
                                 selection_.height() * pixelScale);
       const bool spotlightHasBackground =
           spotlightBackground != BackgroundStyle::None &&
-          spotlightBackground != BackgroundStyle::Off;
+          spotlightBackground != BackgroundStyle::Off &&
+          (spotlightBackground != BackgroundStyle::Custom ||
+           !customBackdrop_.isNull());
       if (imageShadow_ && spotlightHasBackground)
         paintCaptureImageShadow(basePainter, sourcePixels, pixelScale,
                                 pixelScale);
@@ -7615,13 +7787,17 @@ void CaptureEditor::paintEdit(QPainter &painter) {
                                      selection_.height());
     painter.save();
     painter.setClipRect(band);
-    painter.fillRect(band, chromeAlpha(chromeTheme().muted, 175));
+    painter.fillRect(band, liveCut_.insert
+                               ? chromeAlpha(chromeTheme().accent, 140)
+                               : chromeAlpha(chromeTheme().muted, 175));
 
-    const qreal spacing = 14.0 / scale;
-    painter.setPen(QPen(chromeAlpha(chromeTheme().foreground, 72), 1.0 / scale));
-    for (qreal x = band.left() - band.height(); x < band.right(); x += spacing)
-      painter.drawLine(QPointF(x, band.bottom()),
-                       QPointF(x + band.height(), band.top()));
+    if (!liveCut_.insert) {
+      const qreal spacing = 14.0 / scale;
+      painter.setPen(QPen(chromeAlpha(chromeTheme().foreground, 72), 1.0 / scale));
+      for (qreal x = band.left() - band.height(); x < band.right(); x += spacing)
+        painter.drawLine(QPointF(x, band.bottom()),
+                         QPointF(x + band.height(), band.top()));
+    }
 
     const QPointF center = band.center();
     const qreal crossRadius =
@@ -7630,10 +7806,17 @@ void CaptureEditor::paintEdit(QPainter &painter) {
     if (crossRadius >= 3.0 / scale) {
       painter.setPen(QPen(chromeAlpha(chromeTheme().foreground, 230), 2.0 / scale,
                           Qt::SolidLine, Qt::RoundCap));
-      painter.drawLine(center + QPointF(-crossRadius, -crossRadius),
-                       center + QPointF(crossRadius, crossRadius));
-      painter.drawLine(center + QPointF(-crossRadius, crossRadius),
-                       center + QPointF(crossRadius, -crossRadius));
+      if (liveCut_.insert) {
+        painter.drawLine(center + QPointF(-crossRadius, 0),
+                         center + QPointF(crossRadius, 0));
+        painter.drawLine(center + QPointF(0, -crossRadius),
+                         center + QPointF(0, crossRadius));
+      } else {
+        painter.drawLine(center + QPointF(-crossRadius, -crossRadius),
+                         center + QPointF(crossRadius, crossRadius));
+        painter.drawLine(center + QPointF(-crossRadius, crossRadius),
+                         center + QPointF(crossRadius, -crossRadius));
+      }
     }
     painter.restore();
 
@@ -7883,6 +8066,9 @@ void CaptureEditor::paintEdit(QPainter &painter) {
                                      ? QStringLiteral("tool-ellipse")
                                      : button.action == QStringLiteral("shape-fill")
                                            ? QStringLiteral("tool-rectangle")
+                                     : button.action == QStringLiteral("tool-cut") &&
+                                             cutInsertHint()
+                                           ? QStringLiteral("tool-cut-insert")
                                            : button.action;
       const QColor text = button.action == QStringLiteral("both")
                               ? theme.accentText
@@ -7927,7 +8113,7 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   drawStatusPill(painter, rect(), status_);
   // A windowed editor has no clear margin for the overlay's key column; the
   // guide spreads as a card over the reserved band above the toolbar.
-  if (windowedPresentation_) {
+  if (windowedPresentation_ && shortcutGuide_->expanded()) {
     QRectF legendAnchor;
     for (const ToolbarButton &button : buttons)
       legendAnchor = legendAnchor.isNull() ? button.rect
@@ -7990,13 +8176,16 @@ void CaptureEditor::paintEdit(QPainter &painter) {
   drawMeasureBadge(painter, rect(), cursor_, measurementText());
 }
 
+bool CaptureEditor::shortcutGuideAllowed() const {
+  return !scrollPanel_ && phase_ != Phase::Export;
+}
+
 void CaptureEditor::paintEvent(QPaintEvent *event) {
-  const bool showGuide = !windowedPresentation_ && !scrollPanel_ &&
-                         phase_ != Phase::Export;
+  const bool showGuide = !windowedPresentation_ && shortcutGuideAllowed();
   if (showGuide)
     shortcutGuide_->setEntries(phase_ == Phase::Edit ? editorHotkeyEntries()
                                                    : captureHotkeyEntries());
-  shortcutGuide_->setVisible(showGuide);
+  shortcutGuide_->setVisible(showGuide && shortcutGuide_->expanded());
   const bool firstPaint = !firstPaintReported_;
   if (firstPaint)
     startupTimingMark("first overlay paint started");
