@@ -5993,8 +5993,9 @@ bool runAsyncCaptureRegionSmoke(QApplication &application, QString &error) {
   const auto forget = [] {
     for (const char *marker :
          {"arrow-style", "shape-fill", "corner-radius", "pen-smoothing",
-          "highlighter-mode", "text-size", "spotlight-shape",
-          "spotlight-zoom", "spotlight-border", "redaction-style"})
+          "highlighter-mode", "text-style", "text-font", "text-size",
+          "spotlight-shape", "spotlight-zoom", "spotlight-border",
+          "redaction-style"})
       setStateMarker(QString::fromLatin1(marker), false);
     finishSavingStateMarkers();
   };
@@ -9545,25 +9546,12 @@ bool runCenteredCreationSmoke(QApplication &application, QString &error) {
   return true;
 }
 
-/** Forgets the remembered next-text style and font now and again when the
- *  returned guard leaves scope, so a check that cycles them starts from
- *  Neucha on a pill and leaves no choice behind for later checks. */
-[[nodiscard]] auto forgetTextChoicesAround() {
-  const auto forget = [] {
-    setStateMarker(QStringLiteral("text-style"), false);
-    setStateMarker(QStringLiteral("text-font"), false);
-    finishSavingStateMarkers();
-  };
-  forget();
-  return qScopeGuard(forget);
-}
-
 /** Bundled fonts resolve without system dependencies, render as distinct
  *  faces, cycle for the next/selected label, survive the operation log, and
  *  are remembered for a later capture. */
 bool runTextFontSmoke(QApplication &application, QString &error) {
   error = QStringLiteral("Text font smoke failed");
-  const auto forgetTextChoices = forgetTextChoicesAround();
+  const auto forgetToolChoices = forgetToolChoicesAround();
   const std::array<std::pair<TextFont, QString>, 3> fonts{{
       {TextFont::Neucha, QStringLiteral("Neucha")},
       {TextFont::JetBrainsMono, QStringLiteral("JetBrains Mono")},
@@ -9608,6 +9596,7 @@ bool runTextFontSmoke(QApplication &application, QString &error) {
   }
 
   CaptureEditor editor(capture);
+  editor.rememberToolChoicesAcrossCaptures();
   editor.resize(800, 600);
   editor.show();
   application.processEvents();
@@ -9740,9 +9729,13 @@ bool runTextFontSmoke(QApplication &application, QString &error) {
     error = QStringLiteral("Shift+T did not cycle Neucha to JetBrains Mono");
     return false;
   }
+  editor.close();
   finishSavingStateMarkers();
-  {
+  // A plain editor must neither load nor overwrite the previous choices.
+  for (const bool remember : {false, true}) {
     CaptureEditor next(capture);
+    if (remember)
+      next.rememberToolChoicesAcrossCaptures();
     next.resize(800, 600);
     next.show();
     application.processEvents();
@@ -9763,13 +9756,26 @@ bool runTextFontSmoke(QApplication &application, QString &error) {
                     Qt::ControlModifier);
     application.processEvents();
     const QVector<Annotation> &placed = next.currentAnnotationsForTest();
+    const TextFont font = remember ? TextFont::JetBrainsMono : TextFont::Neucha;
+    const TextBackground style =
+        remember ? TextBackground::Outline : TextBackground::Pill;
     if (placed.isEmpty() || placed.constLast().kind != Annotation::Kind::Text ||
-        placed.constLast().textFont != TextFont::JetBrainsMono ||
-        placed.constLast().textBackground != TextBackground::Outline) {
-      error = QStringLiteral("A later capture forgot the text style and font");
+        placed.constLast().textFont != font ||
+        placed.constLast().textBackground != style) {
+      error = remember
+                  ? QStringLiteral("A later capture forgot the text style and font")
+                  : QStringLiteral("A plain editor inherited text choices");
       return false;
     }
+    if (!remember) {
+      // Choose Inter and plain text, distinct from both defaults and saved values.
+      for (int step = 0; step < 2; ++step) {
+        QTest::keyClick(&next, Qt::Key_T, Qt::ShiftModifier);
+        QTest::keyClick(&next, Qt::Key_T);
+      }
+    }
     next.close();
+    finishSavingStateMarkers();
   }
 
   QTemporaryDir directory;
@@ -9790,7 +9796,6 @@ bool runTextFontSmoke(QApplication &application, QString &error) {
                 .arg(error);
     return false;
   }
-  editor.close();
   return true;
 }
 
@@ -10012,7 +10017,6 @@ bool runTextPillRenderingCheck(QString &error) {
 }
 
 bool runTextPillSmoke(QApplication &application, QString &error) {
-  const auto forgetTextChoices = forgetTextChoicesAround();
   CaptureData capture;
   capture.monitor.name = QStringLiteral("TEST");
   capture.monitor.geometry = {0, 0, 800, 600};

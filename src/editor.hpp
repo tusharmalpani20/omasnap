@@ -148,11 +148,8 @@ public:
    * for it would render the full capture for nothing and stall process exit.
    */
   void setSuppressSnapshots(bool suppress) { suppressSnapshots_ = suppress; }
-  /// Starts every tool variant (arrow style, fill, corners, smoothing,
-  /// highlighter mode, text size, spotlight shape, zoom and ring, redaction
-  /// style) at its last choice, and stores the choices again when this
-  /// editor hides. Off by default, so each editor a check builds starts from
-  /// the defaults.
+  /// Restore tool variants and save them again when this editor hides.
+  /// Editors that do not opt in start from defaults and never store choices.
   void rememberToolChoicesAcrossCaptures();
 
 protected:
