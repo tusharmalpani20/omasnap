@@ -989,6 +989,9 @@ private:
   /// Wheel travel, in angle units (120 per notch), not yet spent on a
   /// discrete step. A touchpad swipe arrives as many fractional increments.
   int wheelStepRemainder_ = 0;
+  Tool wheelTool_ = Tool::Select;
+  quint64 wheelLayer_ = 0;
+  Qt::KeyboardModifiers wheelModifiers_ = Qt::NoModifier;
   bool panning_ = false;
   QPointF panAnchor_;
   QColor textColor_;

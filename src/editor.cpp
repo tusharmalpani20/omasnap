@@ -1826,6 +1826,10 @@ void CaptureEditor::adjustSelectedAnnotation(int step) {
   if (selectedAnnotation_ < 0 || selectedAnnotation_ >= annotations_.size())
     return;
   Annotation &annotation = annotations_[selectedAnnotation_];
+  // Bound extreme input before exponentiation when notches arrive together.
+  const auto resizeFactor = [step] {
+    return std::pow(1.1, std::clamp(step, -30, 30));
+  };
   const auto weigh = [step](qreal size, qreal lowest, qreal highest) {
     return std::clamp(size + step, lowest, highest);
   };
@@ -1855,7 +1859,7 @@ void CaptureEditor::adjustSelectedAnnotation(int step) {
   case Annotation::Kind::Redaction: {
     // A cover-up is all fill, so the only thing its wheel can mean is how
     // much it covers.
-    const qreal factor = step > 0 ? 1.1 : 1.0 / 1.1;
+    const qreal factor = resizeFactor();
     const QRectF bounds = annotationBounds(annotation);
     const QPointF center = bounds.center();
     const qreal scale =
@@ -1882,7 +1886,7 @@ void CaptureEditor::adjustSelectedAnnotation(int step) {
   // and says so.
   if (annotation.filled && (annotation.kind == Annotation::Kind::Rectangle ||
                             annotation.kind == Annotation::Kind::Ellipse)) {
-    const qreal factor = step > 0 ? 1.1 : 1.0 / 1.1;
+    const qreal factor = resizeFactor();
     const QRectF bounds = annotationBounds(annotation);
     const QPointF center = bounds.center();
     const qreal scale =
@@ -6517,6 +6521,13 @@ bool CaptureEditor::event(QEvent *event) {
 }
 
 void CaptureEditor::wheelEvent(QWheelEvent *event) {
+  // Begin and end markers usually carry no movement.
+  if (event->phase() == Qt::ScrollBegin ||
+      (event->phase() == Qt::ScrollEnd && event->angleDelta().isNull() &&
+       event->pixelDelta().isNull()) ||
+      event->modifiers() != wheelModifiers_)
+    wheelStepRemainder_ = 0;
+  wheelModifiers_ = event->modifiers();
   if (busy_) {
     event->accept();
     return;
@@ -6604,17 +6615,24 @@ void CaptureEditor::wheelEvent(QWheelEvent *event) {
   // Everything below moves a setting one discrete step. A mouse notch is one
   // step, but a touchpad swipe is a stream of fractional increments; stepping
   // on each of them flung a size from its minimum to its maximum in one flick.
-  // Spend whole notches only, and start over when a swipe begins or reverses.
-  if (event->phase() == Qt::ScrollBegin ||
+  const int target = tool_ == Tool::Spotlight
+                         ? hoveredSpotlightAt(event->position())
+                         : selectedAnnotation_;
+  const quint64 layer = target >= 0 && target < annotations_.size()
+                            ? annotations_.at(target).id : 0;
+  if (wheelTool_ != tool_ || wheelLayer_ != layer ||
       (wheelStepRemainder_ > 0) != (notch > 0))
     wheelStepRemainder_ = 0;
-  wheelStepRemainder_ += notch;
-  if (std::abs(wheelStepRemainder_) < 120) {
+  wheelTool_ = tool_;
+  wheelLayer_ = layer;
+  const qint64 travel = qint64(wheelStepRemainder_) + notch;
+  const int step = static_cast<int>(travel / 120);
+  wheelStepRemainder_ = event->phase() == Qt::ScrollEnd
+                            ? 0 : static_cast<int>(travel % 120);
+  if (step == 0) {
     event->accept();
     return;
   }
-  const int step = wheelStepRemainder_ > 0 ? 1 : -1;
-  wheelStepRemainder_ = 0;
   // A selected layer owns Alt+wheel too: its ring, its corners.
   if (layerSelected && modifiers.testFlag(Qt::AltModifier) &&
       adjustSelectedAnnotationRing(step)) {
@@ -6661,7 +6679,7 @@ void CaptureEditor::wheelEvent(QWheelEvent *event) {
                   : spotlightStatus(spotlightShape_, spotlightMagnification_,
                                     nextBorder));
   } else if (tool_ == Tool::Spotlight) {
-    const qreal delta = step > 0 ? 0.25 : -0.25;
+    const qreal delta = step * 0.25;
     const int hovered = hoveredSpotlightAt(event->position());
     if (hovered >= 0) {
       Annotation &annotation = annotations_[hovered];

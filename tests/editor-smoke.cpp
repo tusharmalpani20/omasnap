@@ -3667,6 +3667,25 @@ bool runTouchpadGestureCheck(QApplication &application, QString &error) {
     return false;
   }
 
+  swipe(0, Qt::ScrollEnd);
+  swipe(0, Qt::ScrollBegin);
+  swipe(40, Qt::ScrollUpdate);
+  if (!editor.statusForTest().startsWith(QStringLiteral("Size 6 "))) {
+    error = QStringLiteral("A new swipe inherited a partial notch");
+    return false;
+  }
+  for (int i = 0; i < 3; ++i)
+    swipe(80, i == 0 ? Qt::ScrollBegin : Qt::ScrollUpdate);
+  if (!editor.statusForTest().startsWith(QStringLiteral("Size 8 "))) {
+    error = QStringLiteral("Touchpad discarded travel past a notch");
+    return false;
+  }
+  swipe(-240, Qt::ScrollUpdate);
+  if (!editor.statusForTest().startsWith(QStringLiteral("Size 6 "))) {
+    error = QStringLiteral("Two coalesced notches did not step twice");
+    return false;
+  }
+
   const qreal fitWidth = editor.editImageRectForTest().width();
   QNativeGestureEvent pinch(Qt::ZoomNativeGesture, QPointingDevice::primaryPointingDevice(),
                             2, QPointF(400, 300), QPointF(400, 300),
