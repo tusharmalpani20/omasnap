@@ -594,6 +594,47 @@ bool runRotationSmoke(QString &error) {
   }
 
   {
+    // The mask crosses both cuts and extends below the unrotated source.
+    // Sampling the original axes would pick different colors or read past it.
+    const QImage original = pattern({210, 120});
+    describeFileCapture(capture, original, {});
+    CaptureEditor editor(capture, Mode::File);
+    editor.setSuppressSnapshots(true);
+    showEditor(editor);
+    editor.commitCrop(QRectF(15, 10, 180, 100));
+    click(editor, kRotate);
+    if (!check(settled(editor), "Mosaic fixture rotation stalled"))
+      return false;
+    Annotation mask;
+    mask.kind = Annotation::Kind::Redaction;
+    mask.redactionStyle = RedactionStyle::Pixelate;
+    mask.redactionSeed = 42;
+    mask.start = QPointF(4, 32);
+    mask.end = QPointF(94, 164);
+    editor.commitAnnotate(mask);
+    const QImage masked = editor.renderCurrentOutput();
+    const QImage rows = removeBand(masked, Qt::Horizontal, 55, 73);
+    const QImage expected = removeBand(rows, Qt::Vertical, 23, 34);
+    editor.applyCutForTest({Qt::Horizontal, 70, 88, 70, 88});
+    editor.applyCutForTest({Qt::Vertical, 33, 44, 33, 44});
+    if (!check(masked != turned(original.copy(15, 10, 180, 100)) &&
+                   editor.renderCurrentOutput() == expected,
+               "Cut replay changed a rotated mosaic's palette or bounds"))
+      return false;
+    editor.undoEdit();
+    if (!check(editor.renderCurrentOutput() == rows,
+               "Undo changed a rotated mosaic after a cut"))
+      return false;
+    editor.redoEdit();
+    CaptureEditor reopened(capture, Mode::File, QuickOutputMode::None,
+                           editor.currentOperationLog());
+    reopened.setSuppressSnapshots(true);
+    if (!check(settled(reopened) && reopened.renderCurrentOutput() == expected,
+               "Reopening changed a rotated mosaic after two cuts"))
+      return false;
+  }
+
+  {
     const QImage original = pattern({120, 80});
     OperationLog initial;
     initial.previewSize = {60, 40};
