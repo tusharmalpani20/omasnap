@@ -1,0 +1,90 @@
+Smart capture on a rotated virtual output, nested Hyprland 0.57.2, Intel Iris Xe
+Release = Omasnap 1.27.0-1. Branch = dc5b42c. Command = omasnap --save.
+Wayland virtual pointer, scale 1, monitor 1920 x 1080 at (2560,-226), transform 3.
+Local start (109,103), global start (2669,-123). Reverse runs swap the endpoints.
+RGB8 checked against grim -g at matching pointer position before opening the picker.
+Also compared against the synthetic chart, excluding a 24px border for the cursor.
+
+Region 862 x 1709. Exclusive far edge (971,1812).
+branch-direct PASS   SHA-256 of common RGB8 bytes 406aafd0ce0c27575a63e27d4edb856a50aee57e14e78bcc18e303b6e57973a1
+  wl_pointer#30.enter(10, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.button(11, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(12, 1900, 272, 0)
+branch-reverse PASS   SHA-256 of common RGB8 bytes 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+  wl_pointer#30.enter(28, wl_surface#38, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(29, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 109.00000000, 103.00000000)
+  wl_pointer#30.button(30, 1900, 272, 0)
+branch-motion PASS   SHA-256 of common RGB8 bytes 406aafd0ce0c27575a63e27d4edb856a50aee57e14e78bcc18e303b6e57973a1
+  wl_pointer#30.enter(46, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.motion(1150, 140.00000000, 164.00000000)
+  wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+  wl_pointer#30.button(47, 1750, 272, 1)
+  wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(2200, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(48, 2500, 272, 0)
+release-direct PASS   SHA-256 of common RGB8 bytes 406aafd0ce0c27575a63e27d4edb856a50aee57e14e78bcc18e303b6e57973a1
+  wl_pointer#30.enter(19, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.button(20, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(21, 1900, 272, 0)
+release-reverse PASS   SHA-256 of common RGB8 bytes 27ebeefbb537989d498775169d0ba391e0bafed557d4eab51bd1774711a64b7b
+  wl_pointer#30.enter(37, wl_surface#38, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(38, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 109.00000000, 103.00000000)
+  wl_pointer#30.button(39, 1900, 272, 0)
+release-motion PASS   SHA-256 of common RGB8 bytes 406aafd0ce0c27575a63e27d4edb856a50aee57e14e78bcc18e303b6e57973a1
+  wl_pointer#30.enter(55, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.motion(1150, 140.00000000, 164.00000000)
+  wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+  wl_pointer#30.button(56, 1750, 272, 1)
+  wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(2200, 971.00000000, 1812.00000000)
+  wl_pointer#30.button(57, 2500, 272, 0)
+
+Region 860 x 1710. Exclusive far edge (969,1813).
+branch-direct PASS   SHA-256 of common RGB8 bytes d8555326a1302704ac532c7d3283a4b141966b24cc44eacb5c722d25d1f84817
+  wl_pointer#30.enter(10, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.button(11, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(12, 1900, 272, 0)
+branch-reverse PASS   SHA-256 of common RGB8 bytes 4a3ad76d7dc14ce1bf470da24d1b77214b669cb9ef6608b52d01b7b51bc704c7
+  wl_pointer#30.enter(28, wl_surface#38, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(29, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 109.00000000, 103.00000000)
+  wl_pointer#30.button(30, 1900, 272, 0)
+branch-motion PASS   SHA-256 of common RGB8 bytes d8555326a1302704ac532c7d3283a4b141966b24cc44eacb5c722d25d1f84817
+  wl_pointer#30.enter(46, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.motion(1150, 140.00000000, 164.00000000)
+  wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+  wl_pointer#30.button(47, 1750, 272, 1)
+  wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(2200, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(48, 2500, 272, 0)
+release-direct PASS   SHA-256 of common RGB8 bytes d8555326a1302704ac532c7d3283a4b141966b24cc44eacb5c722d25d1f84817
+  wl_pointer#30.enter(19, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.button(20, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(21, 1900, 272, 0)
+release-reverse PASS   SHA-256 of common RGB8 bytes 4a3ad76d7dc14ce1bf470da24d1b77214b669cb9ef6608b52d01b7b51bc704c7
+  wl_pointer#30.enter(37, wl_surface#38, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(38, 1150, 272, 1)
+  wl_pointer#30.motion(1300, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(1600, 109.00000000, 103.00000000)
+  wl_pointer#30.button(39, 1900, 272, 0)
+release-motion PASS   SHA-256 of common RGB8 bytes d8555326a1302704ac532c7d3283a4b141966b24cc44eacb5c722d25d1f84817
+  wl_pointer#30.enter(55, wl_surface#38, 109.00000000, 103.00000000)
+  wl_pointer#30.motion(1150, 140.00000000, 164.00000000)
+  wl_pointer#30.motion(1450, 109.00000000, 103.00000000)
+  wl_pointer#30.button(56, 1750, 272, 1)
+  wl_pointer#30.motion(1900, 540.00000000, 950.00000000)
+  wl_pointer#30.motion(2200, 969.00000000, 1813.00000000)
+  wl_pointer#30.button(57, 2500, 272, 0)

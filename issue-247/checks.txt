@@ -1,0 +1,32 @@
+PR 274, commit 1f5075116ef62ad8120f8d8e8e0a0bd589d18f94
+Baseline dc5b42c with production sources identical to main ab3a39e.
+Hyprland 0.57.2 nested with a private runtime and a virtual keyboard. No desktop clipboard access.
+The parent connection used an xdg-shell v5 compatibility shim for Sway. Omasnap and its clipboard helper were unmodified.
+Synthetic 401 x 249 RGBA capture via OMASNAP_TEST_CAPTURE, real Wayland clipboard transfers.
+memory = --capture-fullscreen --copy
+file = --capture-fullscreen --copy --save (PNG also checked byte-for-byte against saved file)
+Cleared the private selection before each command.
+baseline-memory after command exit: image/png
+PNG matches original RGBA
+baseline-file after command exit: image/png
+PNG matches original RGBA
+candidate-memory after command exit: image/bmp image/png
+PNG matches original RGBA
+GTK 3.24.52 read 299850 bytes as image/bmp
+BMP matches expected RGB over white. 401 x 249, 24-bit BI_RGB, 40-byte DIB header, correct row padding. Repeated BMP and PNG reads unchanged.
+candidate-file after command exit: image/bmp image/png
+PNG matches original RGBA
+GTK 3.24.52 read 299850 bytes as image/bmp
+BMP matches expected RGB over white. 401 x 249, 24-bit BI_RGB, 40-byte DIB header, correct row padding. Repeated BMP and PNG reads unchanged.
+
+Wayland client trace from GTK, candidate file run
+[08:21:22.953880] {Default Queue} wl_data_offer#4278190080.offer("image/png")
+[08:21:22.953887] {Default Queue} wl_data_offer#4278190080.offer("image/bmp")
+[08:21:23.437299] {Default Queue}  -> wl_data_offer#4278190080.receive("image/bmp", fd 12)
+
+Output SHA-256
+0a784807fcde91b008a6624a9a260c11e958decb002a6c5c9d150947e811ee4e  candidate-file.png
+0a784807fcde91b008a6624a9a260c11e958decb002a6c5c9d150947e811ee4e  candidate-memory.png
+b924ecd513ce58187d33da83bd400c010da040be7676793feeb496d9b63d4584  source.png
+e8b10fe6951dc59160e368c728e954db8c52415ba1a9ab752014dfa774a5f52b  candidate-file.bmp
+e8b10fe6951dc59160e368c728e954db8c52415ba1a9ab752014dfa774a5f52b  candidate-memory.bmp
